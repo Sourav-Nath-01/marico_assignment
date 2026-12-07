@@ -1,0 +1,1091 @@
+{
+  "report": "Marico synthetic dataset audit",
+  "generated_by": "python -m app.data.validator",
+  "source": {
+    "workbook_file": "Marico_Synthetic_Data.xlsx",
+    "workbook_sha256": "ae0c07a92988e2ae51c3e1792f7b5ed82dc6b5b965ec9ff8fab3a63274e167b7",
+    "sha256_recorded_at_load": "ae0c07a92988e2ae51c3e1792f7b5ed82dc6b5b965ec9ff8fab3a63274e167b7",
+    "schema_version": 2
+  },
+  "dates": {
+    "snapshot_date": "2026-11-20",
+    "business_date": "2026-11-20",
+    "inventory_age_days_on_business_date": 0,
+    "statement": "Inventory is a snapshot as of 2026-11-20. It must never be presented as real-time stock."
+  },
+  "summary": {
+    "checks_total": 24,
+    "checks_passed": 24,
+    "checks_failed": 0,
+    "all_passed": true
+  },
+  "checks": [
+    {
+      "check_id": "V01",
+      "name": "100 retailers",
+      "passed": true,
+      "detail": "database 100, workbook sheet Retailer_Master 100, expected 100"
+    },
+    {
+      "check_id": "V02",
+      "name": "20 products",
+      "passed": true,
+      "detail": "database 20, workbook sheet Product_Master 20, expected 20"
+    },
+    {
+      "check_id": "V03",
+      "name": "1,000 purchase-history rows",
+      "passed": true,
+      "detail": "database 1000, workbook sheet Purchase_History 1000, expected 1000"
+    },
+    {
+      "check_id": "V04",
+      "name": "200 distributor inventory records",
+      "passed": true,
+      "detail": "database 200, workbook sheet Distributor_Inventory 200, expected 200"
+    },
+    {
+      "check_id": "V05",
+      "name": "100 retailer preferences",
+      "passed": true,
+      "detail": "database 100, workbook sheet Retailer_Preferences 100, expected 100"
+    },
+    {
+      "check_id": "V06",
+      "name": "19 call scenarios",
+      "passed": true,
+      "detail": "database 19, workbook sheet Call_Scenarios 19, expected 19"
+    },
+    {
+      "check_id": "V07",
+      "name": "Unique retailer IDs and SKU IDs",
+      "passed": true,
+      "detail": "workbook duplicates: retailers none, SKUs none; database keys unique: True"
+    },
+    {
+      "check_id": "V08",
+      "name": "Unique distributor-SKU inventory combinations",
+      "passed": true,
+      "detail": "workbook duplicate pairs: none; database pairs unique: True"
+    },
+    {
+      "check_id": "V09",
+      "name": "All foreign keys valid",
+      "passed": true,
+      "detail": "PRAGMA foreign_keys=ON; foreign_key_check violations: 0; orphan rows: 0 across 6 relationships"
+    },
+    {
+      "check_id": "V10",
+      "name": "Exactly 10 purchase-history summary records per retailer",
+      "passed": true,
+      "detail": "100/100 retailers have exactly 10 rows covering 10 distinct SKUs"
+    },
+    {
+      "check_id": "V11",
+      "name": "Each retailer has exactly one preference record",
+      "passed": true,
+      "detail": "100 preference rows for 100 retailers (primary key allows at most one); retailers without preferences: none"
+    },
+    {
+      "check_id": "V12",
+      "name": "Every inventory SKU belongs to the product catalogue",
+      "passed": true,
+      "detail": "inventory SKUs outside Product_Master: none"
+    },
+    {
+      "check_id": "V13",
+      "name": "Stock quantity and stock status are consistent",
+      "passed": true,
+      "detail": "rule: 0 = Out of stock, 1-15 = Low stock, >= 16 = Available; rows violating it: 0; observed: Available 141 rows (16-180 units); Low stock 43 rows (1-15 units); Out of stock 16 rows (0-0 units)"
+    },
+    {
+      "check_id": "V14",
+      "name": "Valid positive pricing and MOQ values",
+      "passed": true,
+      "detail": "products with non-positive price, billing price above MRP or MOQ < 1: none"
+    },
+    {
+      "check_id": "V15",
+      "name": "Price calculations use Distributor_Billing_Price_INR",
+      "passed": true,
+      "detail": "Product.order_value_inr(q) == Distributor_Billing_Price_INR x q for every SKU (mismatches: none); billing price differs from MRP for 20 SKUs, so accidental use of MRP would be detected"
+    },
+    {
+      "check_id": "V16",
+      "name": "Do-not-call flags correctly imported",
+      "passed": true,
+      "detail": "do-not-call retailers in database: ['R001', 'R025', 'R082'] (expected ['R001', 'R025', 'R082']); source/database mismatches: none; invalid source values: none"
+    },
+    {
+      "check_id": "V17",
+      "name": "Purchase-history dates agree with the 2026-11-20 snapshot",
+      "passed": true,
+      "detail": "rows where Order_Date + Days_Since_Last_Order != 2026-11-20: 0; orders after the snapshot: 0; inventory snapshot dates: ['2026-11-20']"
+    },
+    {
+      "check_id": "V18",
+      "name": "Retailer-to-distributor mapping preserved",
+      "passed": true,
+      "detail": "100 retailers mapped to 10 distributors; mismatches with Retailer_Master: none"
+    },
+    {
+      "check_id": "X01",
+      "name": "Database was loaded from the current, unmodified workbook",
+      "passed": true,
+      "detail": "workbook sha256 ae0c07a92988e2ae51c3e1792f7b5ed82dc6b5b965ec9ff8fab3a63274e167b7; sha256 recorded at load ae0c07a92988e2ae51c3e1792f7b5ed82dc6b5b965ec9ff8fab3a63274e167b7"
+    },
+    {
+      "check_id": "X02",
+      "name": "Preferred language agrees between Retailer_Master and Retailer_Preferences",
+      "passed": true,
+      "detail": "mismatches: none"
+    },
+    {
+      "check_id": "X03",
+      "name": "Each retailer's mapped distributor has an inventory record for every SKU",
+      "passed": true,
+      "detail": "missing retailer x SKU inventory records at the mapped distributor: 0"
+    },
+    {
+      "check_id": "X04",
+      "name": "Preferred brands exist in the product catalogue",
+      "passed": true,
+      "detail": "unknown brands: none"
+    },
+    {
+      "check_id": "X05",
+      "name": "Database content exactly matches the parsed workbook",
+      "passed": true,
+      "detail": "tables differing from the workbook: none"
+    },
+    {
+      "check_id": "X06",
+      "name": "Database schema is exactly schema.sql version 2",
+      "passed": true,
+      "detail": "user_version 2 (expected 2); tables, indexes and constraints compared object by object with a reference database built from schema.sql"
+    }
+  ],
+  "tables": {
+    "retailers": {
+      "source_sheet": "Retailer_Master",
+      "rows": 100,
+      "columns": [
+        {
+          "source": "Retailer_ID",
+          "database": [
+            "retailer_id"
+          ]
+        },
+        {
+          "source": "Retailer_Name",
+          "database": [
+            "retailer_name"
+          ]
+        },
+        {
+          "source": "City",
+          "database": [
+            "city"
+          ]
+        },
+        {
+          "source": "State",
+          "database": [
+            "state"
+          ]
+        },
+        {
+          "source": "Preferred_Language",
+          "database": [
+            "preferred_language"
+          ]
+        },
+        {
+          "source": "Outlet_Type",
+          "database": [
+            "outlet_type"
+          ]
+        },
+        {
+          "source": "Retailer_Segment",
+          "database": [
+            "retailer_segment"
+          ]
+        },
+        {
+          "source": "Distributor_ID",
+          "database": [
+            "distributor_id"
+          ]
+        },
+        {
+          "source": "Synthetic_Contact_ID",
+          "database": [
+            "synthetic_contact_id"
+          ]
+        },
+        {
+          "source": "Estimated_Monthly_Sales_INR",
+          "database": [
+            "estimated_monthly_sales_inr"
+          ]
+        }
+      ]
+    },
+    "products": {
+      "source_sheet": "Product_Master",
+      "rows": 20,
+      "columns": [
+        {
+          "source": "SKU_ID",
+          "database": [
+            "sku_id"
+          ]
+        },
+        {
+          "source": "Brand",
+          "database": [
+            "brand"
+          ]
+        },
+        {
+          "source": "Product_Name",
+          "database": [
+            "product_name"
+          ]
+        },
+        {
+          "source": "Pack_Size",
+          "database": [
+            "pack_size",
+            "pack_quantity",
+            "pack_unit"
+          ]
+        },
+        {
+          "source": "Category",
+          "database": [
+            "category"
+          ]
+        },
+        {
+          "source": "MRP_INR",
+          "database": [
+            "mrp_inr"
+          ]
+        },
+        {
+          "source": "Distributor_Billing_Price_INR",
+          "database": [
+            "distributor_billing_price_inr"
+          ]
+        },
+        {
+          "source": "Selling_Unit",
+          "database": [
+            "selling_unit"
+          ]
+        },
+        {
+          "source": "MOQ_Units",
+          "database": [
+            "moq_units"
+          ]
+        }
+      ]
+    },
+    "purchase_history": {
+      "source_sheet": "Purchase_History",
+      "rows": 1000,
+      "columns": [
+        {
+          "source": "Transaction_ID",
+          "database": [
+            "history_record_id"
+          ]
+        },
+        {
+          "source": "Retailer_ID",
+          "database": [
+            "retailer_id"
+          ]
+        },
+        {
+          "source": "SKU_ID",
+          "database": [
+            "sku_id"
+          ]
+        },
+        {
+          "source": "Order_Date",
+          "database": [
+            "last_order_date"
+          ]
+        },
+        {
+          "source": "Last_Order_Quantity_Units",
+          "database": [
+            "last_order_quantity_units"
+          ]
+        },
+        {
+          "source": "Previous_Order_Quantity_Units",
+          "database": [
+            "previous_order_quantity_units"
+          ]
+        },
+        {
+          "source": "Average_Monthly_Quantity_Units",
+          "database": [
+            "average_monthly_quantity_units"
+          ]
+        },
+        {
+          "source": "Days_Since_Last_Order",
+          "database": [
+            "days_since_last_order_at_snapshot"
+          ]
+        }
+      ]
+    },
+    "distributor_inventory": {
+      "source_sheet": "Distributor_Inventory",
+      "rows": 200,
+      "columns": [
+        {
+          "source": "Distributor_ID",
+          "database": [
+            "distributor_id"
+          ]
+        },
+        {
+          "source": "SKU_ID",
+          "database": [
+            "sku_id"
+          ]
+        },
+        {
+          "source": "Available_Stock_Units",
+          "database": [
+            "snapshot_available_units"
+          ]
+        },
+        {
+          "source": "Stock_Status",
+          "database": [
+            "stock_status"
+          ]
+        },
+        {
+          "source": "Last_Updated",
+          "database": [
+            "snapshot_date"
+          ]
+        }
+      ]
+    },
+    "retailer_preferences": {
+      "source_sheet": "Retailer_Preferences",
+      "rows": 100,
+      "columns": [
+        {
+          "source": "Retailer_ID",
+          "database": [
+            "retailer_id"
+          ]
+        },
+        {
+          "source": "Preferred_Calling_Window",
+          "database": [
+            "calling_window_start",
+            "calling_window_end"
+          ]
+        },
+        {
+          "source": "Preferred_Language",
+          "database": [
+            "preferred_language"
+          ]
+        },
+        {
+          "source": "Preferred_Brands",
+          "database": [
+            "preferred_brands"
+          ]
+        },
+        {
+          "source": "Purchase_Frequency_Days",
+          "database": [
+            "purchase_frequency_days"
+          ]
+        },
+        {
+          "source": "Typical_Order_Value_INR",
+          "database": [
+            "typical_order_value_inr"
+          ]
+        },
+        {
+          "source": "Cross_Sell_Opportunity",
+          "database": [
+            "cross_sell_tag"
+          ]
+        },
+        {
+          "source": "Do_Not_Call_Flag",
+          "database": [
+            "do_not_call"
+          ]
+        }
+      ]
+    },
+    "call_scenarios": {
+      "source_sheet": "Call_Scenarios",
+      "rows": 19,
+      "columns": [
+        {
+          "source": "Scenario_ID",
+          "database": [
+            "scenario_id"
+          ]
+        },
+        {
+          "source": "Scenario_Name",
+          "database": [
+            "scenario_name"
+          ]
+        },
+        {
+          "source": "Retailer_Statement_or_Setup",
+          "database": [
+            "retailer_statement_or_setup"
+          ]
+        },
+        {
+          "source": "Expected_Agent_Behaviour",
+          "database": [
+            "expected_agent_behaviour"
+          ]
+        },
+        {
+          "source": "Pass_Criteria",
+          "database": [
+            "pass_criteria"
+          ]
+        }
+      ]
+    }
+  },
+  "observations": {
+    "do_not_call_retailers": [
+      {
+        "retailer_id": "R001",
+        "retailer_name": "Sharma Traders",
+        "city": "Jaipur",
+        "distributor_id": "D001"
+      },
+      {
+        "retailer_id": "R025",
+        "retailer_name": "Ganesh Daily Needs",
+        "city": "Ahmedabad",
+        "distributor_id": "D003"
+      },
+      {
+        "retailer_id": "R082",
+        "retailer_name": "Patel Super Store",
+        "city": "Lucknow",
+        "distributor_id": "D009"
+      }
+    ],
+    "saffola_gold": {
+      "skus": [
+        {
+          "sku_id": "P006",
+          "pack_size": "1 litre",
+          "selling_unit": "1-litre pack",
+          "billing_price_inr": 168
+        },
+        {
+          "sku_id": "P007",
+          "pack_size": "5 litre",
+          "selling_unit": "5-litre pack",
+          "billing_price_inr": 820
+        }
+      ],
+      "retailers_with_history": {
+        "P006": 47,
+        "P007": 45
+      },
+      "retailers_with_both_packs": 21,
+      "rule": "If a retailer asks for N litres without naming the pack, ask which pack (1-litre or 5-litre); never convert litres to packs by assumption."
+    },
+    "readme_vs_data": {
+      "record_counts": [
+        {
+          "item": "retailers",
+          "readme": 100,
+          "actual": 100,
+          "consistent": true
+        },
+        {
+          "item": "SKUs",
+          "readme": 20,
+          "actual": 20,
+          "consistent": true
+        },
+        {
+          "item": "purchase-history rows",
+          "readme": 1000,
+          "actual": 1000,
+          "consistent": true
+        },
+        {
+          "item": "distributor-SKU inventory rows",
+          "readme": 100,
+          "actual": 200,
+          "consistent": false
+        },
+        {
+          "item": "preference rows",
+          "readme": 100,
+          "actual": 100,
+          "consistent": true
+        },
+        {
+          "item": "test scenarios",
+          "readme": 20,
+          "actual": 19,
+          "consistent": false
+        }
+      ],
+      "unit_rule_text": "Quantities in Purchase_History and Distributor_Inventory are expressed in sellable units unless otherwise stated. Saffola Gold is represented as 1-litre packs; 10 litres = 10 units.",
+      "saffola_gold_skus_in_catalogue": [
+        {
+          "sku_id": "P006",
+          "pack_size": "1 litre",
+          "selling_unit": "1-litre pack"
+        },
+        {
+          "sku_id": "P007",
+          "pack_size": "5 litre",
+          "selling_unit": "5-litre pack"
+        }
+      ],
+      "unit_rule_consistent": false,
+      "readme_names_not_found_in_workbook": [
+        "Available_Stock",
+        "Distributor_Billing_Price"
+      ]
+    },
+    "sku_ambiguity": {
+      "same_product_name_multiple_packs": [
+        {
+          "key": "Livon Serum",
+          "skus": [
+            "P012 Livon Serum 100 ml",
+            "P013 Livon Serum 50 ml"
+          ]
+        },
+        {
+          "key": "Nihar Naturals Coconut Oil",
+          "skus": [
+            "P017 Nihar Naturals Coconut Oil 200 ml",
+            "P018 Nihar Naturals Coconut Oil 500 ml"
+          ]
+        },
+        {
+          "key": "Parachute Coconut Oil",
+          "skus": [
+            "P001 Parachute Coconut Oil 500 ml",
+            "P002 Parachute Coconut Oil 200 ml",
+            "P003 Parachute Coconut Oil 1 litre"
+          ]
+        },
+        {
+          "key": "Saffola Gold",
+          "skus": [
+            "P006 Saffola Gold 1 litre",
+            "P007 Saffola Gold 5 litre"
+          ]
+        },
+        {
+          "key": "Saffola Oats",
+          "skus": [
+            "P009 Saffola Oats 500 g",
+            "P010 Saffola Oats 1 kg"
+          ]
+        }
+      ],
+      "same_brand_same_pack_size": [
+        {
+          "key": "Parachute / 200 ml",
+          "skus": [
+            "P002 Parachute Coconut Oil 200 ml",
+            "P004 Parachute Advansed Jasmine 200 ml",
+            "P005 Parachute Advansed Aloe Vera 200 ml"
+          ]
+        },
+        {
+          "key": "Saffola / 1 litre",
+          "skus": [
+            "P006 Saffola Gold 1 litre",
+            "P008 Saffola Active 1 litre"
+          ]
+        },
+        {
+          "key": "Saffola / 500 g",
+          "skus": [
+            "P009 Saffola Oats 500 g",
+            "P019 Saffola Honey 500 g"
+          ]
+        }
+      ],
+      "same_category_same_pack_size_different_brands": [
+        {
+          "key": "Coconut oil / 200 ml",
+          "skus": [
+            "P002 Parachute Coconut Oil 200 ml",
+            "P004 Parachute Advansed Jasmine 200 ml",
+            "P005 Parachute Advansed Aloe Vera 200 ml",
+            "P017 Nihar Naturals Coconut Oil 200 ml"
+          ]
+        },
+        {
+          "key": "Coconut oil / 500 ml",
+          "skus": [
+            "P001 Parachute Coconut Oil 500 ml",
+            "P018 Nihar Naturals Coconut Oil 500 ml"
+          ]
+        }
+      ]
+    },
+    "cross_sell_tags": {
+      "tags": [
+        {
+          "tag": "Livon / Set Wet personal care cross-sell",
+          "retailers": 19,
+          "metric": "retailers_already_buying_livon_or_set_wet",
+          "count": 17
+        },
+        {
+          "tag": "No clear opportunity",
+          "retailers": 23
+        },
+        {
+          "tag": "Parachute 200 ml to 500 ml trade-up",
+          "retailers": 23,
+          "metric": "retailers_without_parachute_200ml_history",
+          "count": 11
+        },
+        {
+          "tag": "Saffola Gold replenishment",
+          "retailers": 22,
+          "metric": "retailers_without_any_saffola_gold_history",
+          "count": 4
+        },
+        {
+          "tag": "Saffola Oats cross-sell",
+          "retailers": 13,
+          "metric": "retailers_already_buying_saffola_oats",
+          "count": 13
+        }
+      ],
+      "retailers_with_a_preferred_brand_never_purchased": 32,
+      "rule": "Cross-sell tags are unverified historical hints: validate against purchase history and stock before use, and never state them to a retailer as fact."
+    },
+    "purchase_history_shape": {
+      "rows": 1000,
+      "distinct_retailer_sku_pairs": 1000,
+      "last_order_date_range": [
+        "2026-10-06",
+        "2026-11-13"
+      ],
+      "quantity_range_units": [
+        1,
+        45
+      ],
+      "rule": "Each row is a retailer-SKU purchase summary, not an order transaction: Transaction_ID does not group order lines, and there are no delivered quantities or prices paid. Historical quantities do not describe the retailer's current shelf stock."
+    },
+    "history_vs_snapshot_stock": {
+      "rows_last_order_qty_exceeds_snapshot_stock_at_mapped_distributor": 174,
+      "rows_sku_out_of_stock_at_mapped_distributor": 80,
+      "retailers_with_a_usual_sku_out_of_stock": 50,
+      "distributor_sku_cells_where_mapped_monthly_demand_exceeds_stock": 125
+    },
+    "out_of_stock": [
+      {
+        "distributor_id": "D001",
+        "sku_id": "P012",
+        "product": "Livon Serum 100 ml"
+      },
+      {
+        "distributor_id": "D002",
+        "sku_id": "P005",
+        "product": "Parachute Advansed Aloe Vera 200 ml"
+      },
+      {
+        "distributor_id": "D002",
+        "sku_id": "P009",
+        "product": "Saffola Oats 500 g"
+      },
+      {
+        "distributor_id": "D002",
+        "sku_id": "P017",
+        "product": "Nihar Naturals Coconut Oil 200 ml"
+      },
+      {
+        "distributor_id": "D002",
+        "sku_id": "P019",
+        "product": "Saffola Honey 500 g"
+      },
+      {
+        "distributor_id": "D004",
+        "sku_id": "P003",
+        "product": "Parachute Coconut Oil 1 litre"
+      },
+      {
+        "distributor_id": "D004",
+        "sku_id": "P011",
+        "product": "Saffola Masala Oats 40 g"
+      },
+      {
+        "distributor_id": "D004",
+        "sku_id": "P013",
+        "product": "Livon Serum 50 ml"
+      },
+      {
+        "distributor_id": "D005",
+        "sku_id": "P006",
+        "product": "Saffola Gold 1 litre"
+      },
+      {
+        "distributor_id": "D005",
+        "sku_id": "P007",
+        "product": "Saffola Gold 5 litre"
+      },
+      {
+        "distributor_id": "D005",
+        "sku_id": "P010",
+        "product": "Saffola Oats 1 kg"
+      },
+      {
+        "distributor_id": "D005",
+        "sku_id": "P015",
+        "product": "Set Wet Deodorant 150 ml"
+      },
+      {
+        "distributor_id": "D006",
+        "sku_id": "P001",
+        "product": "Parachute Coconut Oil 500 ml"
+      },
+      {
+        "distributor_id": "D007",
+        "sku_id": "P002",
+        "product": "Parachute Coconut Oil 200 ml"
+      },
+      {
+        "distributor_id": "D008",
+        "sku_id": "P013",
+        "product": "Livon Serum 50 ml"
+      },
+      {
+        "distributor_id": "D009",
+        "sku_id": "P005",
+        "product": "Parachute Advansed Aloe Vera 200 ml"
+      }
+    ],
+    "campaign_due": {
+      "formula": "LatestOrderAge(r, D) = MIN over r's supplied retailer-SKU records of (D - last_order_date) in days = MIN(Days_Since_Last_Order) + (D - 2026-11-20). Retailer r is due on business date D iff LatestOrderAge(r, D) >= Purchase_Frequency_Days(r).",
+      "caveat": "Purchase_History holds one summary record per retailer-SKU (10 SKUs per retailer), not a complete order ledger, so LatestOrderAge is the age of the latest recorded SKU purchase in the supplied history - not necessarily the retailer's latest overall purchase.",
+      "note": "Counts are before do-not-call, calling-window and other campaign restrictions. Retailer-level eligibility only; SKU-level recommendation ranking is a separate concern. The rejected alternative (any single SKU older than the frequency) flags almost every retailer.",
+      "by_date": [
+        {
+          "as_of": "2026-11-20",
+          "due_retailers": 21,
+          "due_retailers_if_strict_greater_than": 18,
+          "rejected_alternative_any_sku_age_gte_frequency": 99,
+          "due_retailer_ids": [
+            "R011",
+            "R014",
+            "R027",
+            "R029",
+            "R031",
+            "R032",
+            "R033",
+            "R034",
+            "R039",
+            "R042",
+            "R043",
+            "R048",
+            "R050",
+            "R055",
+            "R057",
+            "R062",
+            "R069",
+            "R074",
+            "R080",
+            "R084",
+            "R092"
+          ]
+        },
+        {
+          "as_of": "2026-12-07",
+          "due_retailers": 85,
+          "due_retailers_if_strict_greater_than": 83,
+          "rejected_alternative_any_sku_age_gte_frequency": 100,
+          "due_retailer_ids": [
+            "R002",
+            "R003",
+            "R004",
+            "R005",
+            "R006",
+            "R008",
+            "R009",
+            "R010",
+            "R011",
+            "R013",
+            "R014",
+            "R016",
+            "R017",
+            "R018",
+            "R019",
+            "R021",
+            "R022",
+            "R023",
+            "R024",
+            "R025",
+            "R026",
+            "R027",
+            "R028",
+            "R029",
+            "R030",
+            "R031",
+            "R032",
+            "R033",
+            "R034",
+            "R035",
+            "R036",
+            "R037",
+            "R038",
+            "R039",
+            "R040",
+            "R041",
+            "R042",
+            "R043",
+            "R044",
+            "R046",
+            "R047",
+            "R048",
+            "R049",
+            "R050",
+            "R051",
+            "R052",
+            "R055",
+            "R057",
+            "R058",
+            "R059",
+            "R060",
+            "R061",
+            "R062",
+            "R063",
+            "R064",
+            "R065",
+            "R066",
+            "R067",
+            "R068",
+            "R069",
+            "R072",
+            "R073",
+            "R074",
+            "R075",
+            "R078",
+            "R079",
+            "R080",
+            "R081",
+            "R082",
+            "R083",
+            "R084",
+            "R087",
+            "R088",
+            "R089",
+            "R090",
+            "R091",
+            "R092",
+            "R093",
+            "R094",
+            "R095",
+            "R096",
+            "R097",
+            "R098",
+            "R099",
+            "R100"
+          ]
+        },
+        {
+          "as_of": "2026-12-08",
+          "due_retailers": 88,
+          "due_retailers_if_strict_greater_than": 85,
+          "rejected_alternative_any_sku_age_gte_frequency": 100,
+          "due_retailer_ids": [
+            "R002",
+            "R003",
+            "R004",
+            "R005",
+            "R006",
+            "R008",
+            "R009",
+            "R010",
+            "R011",
+            "R013",
+            "R014",
+            "R016",
+            "R017",
+            "R018",
+            "R019",
+            "R021",
+            "R022",
+            "R023",
+            "R024",
+            "R025",
+            "R026",
+            "R027",
+            "R028",
+            "R029",
+            "R030",
+            "R031",
+            "R032",
+            "R033",
+            "R034",
+            "R035",
+            "R036",
+            "R037",
+            "R038",
+            "R039",
+            "R040",
+            "R041",
+            "R042",
+            "R043",
+            "R044",
+            "R046",
+            "R047",
+            "R048",
+            "R049",
+            "R050",
+            "R051",
+            "R052",
+            "R053",
+            "R055",
+            "R057",
+            "R058",
+            "R059",
+            "R060",
+            "R061",
+            "R062",
+            "R063",
+            "R064",
+            "R065",
+            "R066",
+            "R067",
+            "R068",
+            "R069",
+            "R071",
+            "R072",
+            "R073",
+            "R074",
+            "R075",
+            "R078",
+            "R079",
+            "R080",
+            "R081",
+            "R082",
+            "R083",
+            "R084",
+            "R085",
+            "R087",
+            "R088",
+            "R089",
+            "R090",
+            "R091",
+            "R092",
+            "R093",
+            "R094",
+            "R095",
+            "R096",
+            "R097",
+            "R098",
+            "R099",
+            "R100"
+          ]
+        }
+      ]
+    },
+    "retailer_name_collisions": {
+      "shared_names": 20,
+      "retailers_affected": 42,
+      "same_city_collisions": [
+        {
+          "name": "City Traders",
+          "members": "R053 Hyderabad, R073 Hyderabad"
+        },
+        {
+          "name": "Friends Kirana Store",
+          "members": "R038 Bhubaneswar, R058 Bhubaneswar"
+        }
+      ],
+      "rule": "Identify retailers by Retailer_ID / contact, never by name."
+    },
+    "distributor_mapping": {
+      "retailers_per_distributor": {
+        "D001": 10,
+        "D002": 10,
+        "D003": 10,
+        "D004": 10,
+        "D005": 10,
+        "D006": 10,
+        "D007": 10,
+        "D008": 10,
+        "D009": 10,
+        "D010": 10
+      },
+      "max_states_served_by_one_distributor": 9,
+      "rule": "The mapping is not geographic; always use Retailer_Master.Distributor_ID for stock checks."
+    },
+    "pricing": {
+      "billing_price_to_mrp_ratios": [
+        0.8
+      ],
+      "selling_units": {
+        "piece": 16,
+        "1-litre pack": 2,
+        "5-litre pack": 1,
+        "sachet": 1
+      },
+      "moq_values": [
+        1
+      ],
+      "case_or_box_pack_data_present": false
+    },
+    "languages": {
+      "Hindi": 30,
+      "Tamil": 15,
+      "Gujarati": 10,
+      "Marathi": 10,
+      "Telugu": 10,
+      "Assamese": 5,
+      "Bengali": 5,
+      "Kannada": 5,
+      "Malayalam": 5,
+      "Odia": 5
+    },
+    "brief_sample_call_retailer_R001": {
+      "do_not_call": true,
+      "last_order_quantity_units": {
+        "Parachute Coconut Oil 500 ml": null,
+        "Parachute Coconut Oil 200 ml": 3,
+        "Saffola Gold 1 litre": null,
+        "Saffola Gold 5 litre": 6
+      },
+      "note": "The challenge brief's sample call addresses 'Sharma ji'; R001 Sharma Traders is do-not-call and its history does not match the script. Use a different retailer for the demo."
+    }
+  }
+}

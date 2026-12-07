@@ -1,0 +1,50 @@
+# --- Python ---------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# --- Virtual environments ---------------------------------------------------
+.venv/
+venv/
+
+# --- Secrets: never commit credentials ---------------------------------------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# --- Runtime state: generated SQLite databases and logs -------------------
+backend/var/
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*-wal
+*-shm
+*.log
+
+# --- Review bundles (built from a commit with git archive; not versioned) --
+*_review_bundle.zip
+
+# --- Office lock/temp files (opening the source workbook/brief creates these)
+~$*
+.~lock.*#
+
+# --- Frontend (later phases) ----------------------------------------------
+node_modules/
+frontend/dist/
+
+# --- Editors / OS / local tooling -------------------------------------------
+.idea/
+.DS_Store
+Thumbs.db
+.claude/settings.local.json
