@@ -11,10 +11,25 @@ Properties
 * **Idempotent** - rows are upserted by primary key, rows that disappeared from
   the source are deleted, and unchanged rows are not rewritten. Re-running on
   the same workbook reports 0 inserted / 0 updated / 0 deleted. (Upsert rather
-  than delete-and-reload keeps rows that future order tables reference.)
+  than delete-and-reload keeps rows that the order tables reference.)
+* **Reference tables only** - the loader never writes the order tables of
+  schema_orders.sql. A reload that would delete a product, retailer or
+  inventory row still referenced by an order fails its foreign-key check and is
+  rolled back, so orders are never lost or orphaned.
+* **Confirmed reservations are protected (fail closed)** - inside the load
+  transaction, before any row is written, the units reserved by confirmed orders
+  are summed per distributor-SKU (a read of ``inventory_reservations``). If the
+  new snapshot would give any reserved distributor-SKU fewer units than are
+  reserved, or would remove its row, the whole load is rejected with an
+  ``InventoryReconciliationError`` listing every conflict; the previous snapshot,
+  all orders and all reservations stay exactly as they were. Nothing is
+  cancelled or released automatically. Triggers enforce the same rule for any
+  other writer (schema v4).
 
-Usage: ``python -m app.data.loader``; after a schema version change, use
-``python -m app.data.loader --rebuild`` (backup, rebuild, verify, replace).
+Usage: ``python -m app.data.loader``. An older database (v2 or v3) is upgraded in
+place by ``python -m app.data.migrate`` (non-destructive). ``python -m
+app.data.loader --rebuild`` (backup, rebuild, verify, replace) is only for
+databases without order data, e.g. the Phase 1 v1 schema.
 """
 
 from __future__ import annotations
@@ -48,8 +63,10 @@ from app.domain.models import (
     parse_pack_size,
 )
 
-SCHEMA_VERSION = 2  # v2: exact stock-status bands, valid 24-hour calling windows
-SCHEMA_PATH = Path(__file__).with_name("schema.sql")
+SCHEMA_VERSION = 4  # v2: stock bands, 24-hour windows; v3: order tables; v4: inventory refresh guard
+SCHEMA_PATH = Path(__file__).with_name("schema.sql")                 # reference data (unchanged since v2)
+ORDERS_SCHEMA_PATH = Path(__file__).with_name("schema_orders.sql")   # order management (v3, v4)
+SCHEMA_PATHS = (SCHEMA_PATH, ORDERS_SCHEMA_PATH)
 
 # Exact headers expected in each data sheet, in order.
 SOURCE_SHEETS: dict[str, tuple[str, ...]] = {
@@ -451,14 +468,28 @@ class LoadSummary:
 
 
 class SchemaUpgradeRequired(RuntimeError):
-    """The database uses an older or different schema; run the controlled rebuild."""
+    """The database uses an older or different schema; migrate it (v2, v3) or rebuild it (v1)."""
 
 
-# Objects a generated Phase 1 reference database may contain (indexes belong to them).
-KNOWN_TABLES = frozenset({"dataset_metadata", *(spec.name for spec in TABLES)})
-# Versions the controlled rebuild may replace (1 = Phase 1 as first delivered).
-REBUILDABLE_VERSIONS = frozenset({1, SCHEMA_VERSION})
+# Operational tables (schema_orders.sql). Never written by the loader; never
+# recreated from the workbook, so a rebuild refuses to run while any holds a row.
+ORDER_TABLES: tuple[str, ...] = (
+    "orders", "order_lines", "confirmation_challenges", "inventory_reservations",
+    "confirmation_idempotency", "oms_outbox", "order_events",
+)
+# Tables a database of this project may contain (indexes and triggers belong to them).
+KNOWN_TABLES = frozenset({"dataset_metadata", *(spec.name for spec in TABLES), *ORDER_TABLES})
+# Versions the controlled rebuild may replace: 1 = Phase 1 as first delivered,
+# 2 = Phase 1/2 reference data; 3 and 4 only while every order table is empty.
+REBUILDABLE_VERSIONS = frozenset({1, 2, 3, SCHEMA_VERSION})
+MIGRATABLE_VERSIONS = frozenset({2, 3})  # upgraded in place by app.data.migrate
 REBUILD_HINT = "run: python -m app.data.loader --rebuild (it backs up the database first)"
+MIGRATE_HINT = "run: python -m app.data.migrate (in-place and non-destructive; it backs up the database first)"
+
+
+def schema_script() -> str:
+    """The complete current schema: reference tables, then order tables."""
+    return "\n".join(path.read_text(encoding="utf-8") for path in SCHEMA_PATHS)
 
 
 def schema_signature(conn: sqlite3.Connection) -> list[tuple[str, str, str]]:
@@ -472,14 +503,14 @@ def schema_signature(conn: sqlite3.Connection) -> list[tuple[str, str, str]]:
 def expected_schema_signature() -> list[tuple[str, str, str]]:
     reference = sqlite3.connect(":memory:")
     try:
-        reference.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
+        reference.executescript(schema_script())
         return schema_signature(reference)
     finally:
         reference.close()
 
 
 def schema_matches(conn: sqlite3.Connection) -> bool:
-    """True if the database is at SCHEMA_VERSION and its objects are exactly those of schema.sql."""
+    """True if the database is at SCHEMA_VERSION and its objects are exactly those of the schema files."""
     version = conn.execute("PRAGMA user_version").fetchone()[0]
     return version == SCHEMA_VERSION and schema_signature(conn) == expected_schema_signature()
 
@@ -488,14 +519,15 @@ def initialise_schema(conn: sqlite3.Connection) -> None:
     """Create the schema in a new database, or confirm an existing one is exactly current.
 
     ``CREATE TABLE IF NOT EXISTS`` never changes an existing table, so it is not
-    relied on for upgrades: an older or drifted schema is refused and must go
-    through :func:`rebuild_database`.
+    relied on for upgrades: an older or drifted schema is refused. A v2 database
+    or v3 database must go through ``app.data.migrate`` (in place, keeps every
+    row); a v1 database through :func:`rebuild_database`.
     """
     version = conn.execute("PRAGMA user_version").fetchone()[0]
     if version == 0:
         if schema_signature(conn):
             raise RuntimeError("database contains objects but has no schema version; refusing to modify it")
-        script = SCHEMA_PATH.read_text(encoding="utf-8")
+        script = schema_script()
         try:
             conn.executescript(f"BEGIN;\n{script}\nPRAGMA user_version = {SCHEMA_VERSION};\nCOMMIT;")
         except BaseException:
@@ -505,14 +537,118 @@ def initialise_schema(conn: sqlite3.Connection) -> None:
     elif version == SCHEMA_VERSION:
         if schema_signature(conn) != expected_schema_signature():
             raise SchemaUpgradeRequired(
-                f"database schema (version {version}) differs from schema.sql; {REBUILD_HINT}"
+                f"database schema (version {version}) differs from schema.sql + schema_orders.sql; "
+                "inspect it manually - it is never rebuilt or altered automatically"
             )
+    elif version in MIGRATABLE_VERSIONS:
+        raise SchemaUpgradeRequired(
+            f"database schema version {version} is older than {SCHEMA_VERSION}; {MIGRATE_HINT}"
+        )
     elif version in REBUILDABLE_VERSIONS:
         raise SchemaUpgradeRequired(
             f"database schema version {version} is older than {SCHEMA_VERSION}; {REBUILD_HINT}"
         )
     else:
         raise RuntimeError(f"database schema version {version} is not supported (expected {SCHEMA_VERSION})")
+
+
+@dataclass(frozen=True)
+class ReservationConflict:
+    """A distributor-SKU whose proposed snapshot would not cover its confirmed reservations."""
+
+    distributor_id: str
+    sku_id: str
+    previous_snapshot_units: int
+    previous_snapshot_date: str
+    proposed_snapshot_units: int | None   # None: the new snapshot has no row for it
+    proposed_snapshot_date: str | None
+    reserved_units: int
+
+    @property
+    def shortfall_units(self) -> int:
+        return self.reserved_units - (self.proposed_snapshot_units or 0)
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "distributor_id": self.distributor_id, "sku_id": self.sku_id,
+            "previous_snapshot_units": self.previous_snapshot_units,
+            "previous_snapshot_date": self.previous_snapshot_date,
+            "proposed_snapshot_units": self.proposed_snapshot_units,
+            "proposed_snapshot_date": self.proposed_snapshot_date,
+            "reserved_units": self.reserved_units, "shortfall_units": self.shortfall_units,
+        }
+
+
+class InventoryReconciliationError(RuntimeError):
+    """The new inventory snapshot conflicts with confirmed reservations; the whole load was rolled back."""
+
+    code = "INVENTORY_RECONCILIATION_CONFLICT"
+
+    def __init__(self, conflicts: Iterable[ReservationConflict]) -> None:
+        self.conflicts = tuple(conflicts)
+        listed = "; ".join(
+            f"{c.distributor_id}/{c.sku_id}: {c.reserved_units} units reserved, snapshot "
+            f"{c.previous_snapshot_units} -> "
+            f"{'row removed' if c.proposed_snapshot_units is None else c.proposed_snapshot_units}"
+            for c in self.conflicts
+        )
+        super().__init__(
+            f"inventory update rejected: {len(self.conflicts)} distributor-SKU(s) would hold fewer units than "
+            f"confirmed orders have reserved ({listed}). Nothing was changed; no order was cancelled and no "
+            f"reservation was released."
+        )
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "error": self.code,
+            "policy": "fail_closed",
+            "changes_applied": False,
+            "orders_cancelled": 0,
+            "reservations_released": 0,
+            "conflicts": [c.as_dict() for c in self.conflicts],
+            "resolution": "Correct the inventory source, or resolve the affected confirmed orders through an "
+                          "authorised review workflow, then load again.",
+        }
+
+
+def reserved_units_by_stock(conn: sqlite3.Connection) -> dict[tuple[str, str], int]:
+    """Units reserved by confirmed orders, per (distributor_id, sku_id). Empty before schema v3."""
+    has_table = conn.execute(
+        "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'inventory_reservations'").fetchone()
+    if not has_table:
+        return {}
+    rows = conn.execute(
+        "SELECT distributor_id, sku_id, SUM(quantity_units) FROM inventory_reservations "
+        "GROUP BY distributor_id, sku_id").fetchall()
+    return {(r[0], r[1]): r[2] for r in rows}
+
+
+def reservation_conflicts(
+    current_rows: dict[tuple, tuple], proposed_rows: Iterable[tuple], reserved: dict[tuple[str, str], int]
+) -> list[ReservationConflict]:
+    """Reserved distributor-SKUs whose proposed snapshot row is missing or below the reserved units.
+
+    ``current_rows`` / ``proposed_rows`` are ``distributor_inventory`` rows in
+    ``TableSpec`` column order (``current_rows`` keyed by (distributor_id, sku_id)).
+    """
+    spec = next(spec for spec in TABLES if spec.name == "distributor_inventory")
+    key_at = [spec.columns.index(k) for k in spec.key]  # (distributor_id, sku_id)
+    units, day = spec.columns.index("snapshot_available_units"), spec.columns.index("snapshot_date")
+    proposed = {tuple(row[i] for i in key_at): row for row in proposed_rows}
+    conflicts = []
+    for key, reserved_units in sorted(reserved.items()):
+        current, new = current_rows.get(key), proposed.get(key)
+        if new is not None and new[units] >= reserved_units:
+            continue
+        conflicts.append(ReservationConflict(
+            distributor_id=key[0], sku_id=key[1],
+            previous_snapshot_units=current[units] if current else 0,
+            previous_snapshot_date=current[day] if current else "",
+            proposed_snapshot_units=None if new is None else new[units],
+            proposed_snapshot_date=None if new is None else new[day],
+            reserved_units=reserved_units,
+        ))
+    return conflicts
 
 
 def load_dataset(
@@ -540,6 +676,12 @@ def load_dataset(
             existing[spec.name] = {
                 tuple(row[spec.columns.index(k)] for k in spec.key): tuple(row) for row in cursor
             }
+
+        # Fail closed before writing anything: confirmed reservations must stay covered.
+        conflicts = reservation_conflicts(existing["distributor_inventory"], new_rows["distributor_inventory"],
+                                          reserved_units_by_stock(conn))
+        if conflicts:
+            raise InventoryReconciliationError(conflicts)
 
         # Delete stale rows first (children-first) so they cannot collide with
         # UNIQUE constraints of the rows that replace them.
@@ -639,9 +781,14 @@ def _table_counts(conn: sqlite3.Connection) -> dict[str, int]:
 def rebuild_database(workbook_path: Path, database_path: Path) -> RebuildResult:
     """Rebuild the generated reference database from the workbook, safely.
 
-    1. Refuse unless the database holds only known Phase 1 tables (no other
-       tables, views or triggers), has a known schema version and passes
-       ``integrity_check``. Nothing unknown is ever deleted.
+    A rebuild recreates the reference tables from the workbook; order data
+    cannot be recreated, so a database whose order tables hold any row is
+    refused. Upgrade a v2 or v3 database with ``app.data.migrate`` instead.
+
+    1. Refuse unless the database holds only known tables (no other tables, no
+       views, no triggers other than those of the current schema), has a known
+       schema version, has no order data and passes ``integrity_check``.
+       Nothing unknown is ever deleted.
     2. Back it up with SQLite's backup API to ``<dir>/backups/`` and verify the
        copy (integrity, version, per-table row counts).
     3. Build a fresh database from the workbook in a temporary file and verify
@@ -659,15 +806,23 @@ def rebuild_database(workbook_path: Path, database_path: Path) -> RebuildResult:
     try:
         version = old.execute("PRAGMA user_version").fetchone()[0]
         if version not in REBUILDABLE_VERSIONS:
-            raise RuntimeError(f"refusing to rebuild: schema version {version} is not a known Phase 1 version")
+            raise RuntimeError(f"refusing to rebuild: schema version {version} is not a known version")
+        known_triggers = {name for kind, name, _ in expected_schema_signature() if kind == "trigger"}
         objects = old.execute("SELECT type, name FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'").fetchall()
         unknown = sorted(f"{kind} {name}" for kind, name in objects
-                         if (kind == "table" and name not in KNOWN_TABLES) or kind in ("view", "trigger"))
+                         if (kind == "table" and name not in KNOWN_TABLES) or kind == "view"
+                         or (kind == "trigger" and name not in known_triggers))
         if unknown:
-            raise RuntimeError(f"refusing to rebuild: objects that are not Phase 1 reference tables: {unknown}")
+            raise RuntimeError(f"refusing to rebuild: objects that are not part of this project's schema: {unknown}")
         if old.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
             raise RuntimeError("refusing to rebuild: integrity_check failed; inspect the database manually")
         previous_counts = _table_counts(old)
+        order_rows = {name: previous_counts[name] for name in ORDER_TABLES if previous_counts.get(name)}
+        if order_rows:
+            raise RuntimeError(
+                f"refusing to rebuild: order tables hold rows {order_rows}; a rebuild would discard orders, "
+                "reservations and confirmations. Order data is never deleted automatically."
+            )
 
         backup_dir = database_path.parent / "backups"
         backup_dir.mkdir(exist_ok=True)
@@ -728,8 +883,8 @@ def rebuild_database(workbook_path: Path, database_path: Path) -> RebuildResult:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Load Marico_Synthetic_Data.xlsx into SQLite.")
     parser.add_argument("--rebuild", action="store_true",
-                        help="controlled rebuild of an existing database (backup, verify, replace); "
-                             "required after a schema version change")
+                        help="controlled rebuild of a database without order data (backup, verify, replace); "
+                             "upgrade a v2 or v3 database with python -m app.data.migrate instead")
     args = parser.parse_args(argv)
     settings = get_settings()
 
@@ -745,6 +900,10 @@ def main(argv: list[str] | None = None) -> int:
         except SchemaUpgradeRequired as exc:
             print(f"ERROR: {exc}")
             return 2
+        except InventoryReconciliationError as exc:
+            print(f"ERROR: {exc}")
+            print(json.dumps(exc.as_dict(), indent=2))
+            return 3
     print(f"Loaded {summary.source_file} (sha256 {summary.source_sha256[:12]}...) into {settings.database_path}")
     print(f"{'table':<24}{'total':>7}{'inserted':>10}{'updated':>9}{'deleted':>9}{'unchanged':>11}")
     for spec in TABLES:

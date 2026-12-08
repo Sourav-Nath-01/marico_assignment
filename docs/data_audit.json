@@ -5,7 +5,7 @@
     "workbook_file": "Marico_Synthetic_Data.xlsx",
     "workbook_sha256": "ae0c07a92988e2ae51c3e1792f7b5ed82dc6b5b965ec9ff8fab3a63274e167b7",
     "sha256_recorded_at_load": "ae0c07a92988e2ae51c3e1792f7b5ed82dc6b5b965ec9ff8fab3a63274e167b7",
-    "schema_version": 2
+    "schema_version": 4
   },
   "dates": {
     "snapshot_date": "2026-11-20",
@@ -160,9 +160,9 @@
     },
     {
       "check_id": "X06",
-      "name": "Database schema is exactly schema.sql version 2",
+      "name": "Database schema is exactly schema version 4 (schema.sql + schema_orders.sql)",
       "passed": true,
-      "detail": "user_version 2 (expected 2); tables, indexes and constraints compared object by object with a reference database built from schema.sql"
+      "detail": "user_version 4 (expected 4); tables, indexes, triggers and constraints compared object by object with a reference database built from schema.sql + schema_orders.sql"
     }
   ],
   "tables": {

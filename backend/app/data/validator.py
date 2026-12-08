@@ -292,9 +292,10 @@ def run_checks(conn: sqlite3.Connection, settings: Settings) -> list[CheckResult
 
     # X06 the live database really has the current schema (constraints included) ----
     version = _one(conn, "PRAGMA user_version")
-    check("X06", f"Database schema is exactly schema.sql version {SCHEMA_VERSION}", schema_matches(conn),
-          f"user_version {version} (expected {SCHEMA_VERSION}); tables, indexes and constraints compared "
-          "object by object with a reference database built from schema.sql")
+    check("X06", f"Database schema is exactly schema version {SCHEMA_VERSION} (schema.sql + schema_orders.sql)",
+          schema_matches(conn),
+          f"user_version {version} (expected {SCHEMA_VERSION}); tables, indexes, triggers and constraints "
+          "compared object by object with a reference database built from schema.sql + schema_orders.sql")
 
     return results
 

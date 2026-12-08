@@ -13,8 +13,10 @@ import pytest
 from app.config import PROJECT_ROOT
 from app.data.loader import (
     COLUMN_MAPPING,
+    ORDER_TABLES,
     SCHEMA_VERSION,
     SOURCE_SHEETS,
+    TABLES,
     SchemaUpgradeRequired,
     WorkbookFormatError,
     load_dataset,
@@ -40,10 +42,16 @@ BRIEF_PATH = PROJECT_ROOT / "Marico_Candidate_Challenge (002).docx"
 EXPECTED_WORKBOOK_SHA256 = "ae0c07a92988e2ae51c3e1792f7b5ed82dc6b5b965ec9ff8fab3a63274e167b7"
 EXPECTED_BRIEF_SHA256 = "63c0453a048d21ec696a30487b7714f9d8a3776954b81dcfa4b1020aa6503285"
 
-EXPECTED_TABLES = {
+EXPECTED_REFERENCE_TABLES = {
     "dataset_metadata", "distributors", "products", "retailers", "retailer_preferences",
     "purchase_history", "distributor_inventory", "call_scenarios",
 }
+# Schema v3 (schema_orders.sql): operational tables, never written by the loader.
+EXPECTED_ORDER_TABLES = {
+    "orders", "order_lines", "confirmation_challenges", "inventory_reservations",
+    "confirmation_idempotency", "oms_outbox", "order_events",
+}
+EXPECTED_TABLES = EXPECTED_REFERENCE_TABLES | EXPECTED_ORDER_TABLES
 EXPECTED_COUNTS = {
     "retailers": 100, "products": 20, "purchase_history": 1000, "distributor_inventory": 200,
     "retailer_preferences": 100, "call_scenarios": 19, "distributors": 10,
@@ -64,6 +72,13 @@ def test_schema_version_is_recorded(conn):
     assert conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
 
 
+def test_order_tables_are_empty_after_a_load_and_unknown_to_the_loader(conn):
+    assert set(ORDER_TABLES) == EXPECTED_ORDER_TABLES
+    assert not EXPECTED_ORDER_TABLES & {spec.name for spec in TABLES}  # the loader never writes them
+    for table in EXPECTED_ORDER_TABLES:
+        assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0, table
+
+
 def test_foreign_keys_are_enforced_and_clean(conn):
     assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
     assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
@@ -75,7 +90,7 @@ def test_row_counts(conn, table, expected):
 
 
 def test_column_mapping_matches_workbook_headers_and_schema(conn):
-    assert set(COLUMN_MAPPING) == EXPECTED_TABLES - {"dataset_metadata", "distributors"}
+    assert set(COLUMN_MAPPING) == EXPECTED_REFERENCE_TABLES - {"dataset_metadata", "distributors"}
     for table, (sheet, mapping) in COLUMN_MAPPING.items():
         assert tuple(source for source, _ in mapping) == SOURCE_SHEETS[sheet]
         mapped = [column for _, columns in mapping for column in columns]
@@ -295,7 +310,8 @@ def _make_v1_database(path: Path, source: Path) -> Path:
 
 def test_v1_schema_differs_from_current():
     assert V1_SCHEMA.read_text(encoding="utf-8") != (PROJECT_ROOT / "backend/app/data/schema.sql").read_text(encoding="utf-8")
-    assert SCHEMA_VERSION == 2
+    # v2 added the stock/calling-window constraints, v3 the order tables, v4 the inventory refresh guard
+    assert SCHEMA_VERSION == 4
 
 
 def test_v1_database_is_refused_by_a_normal_load(tmp_path, loaded_db):

@@ -6,7 +6,7 @@
 |---|---|
 | Source workbook | `Marico_Synthetic_Data.xlsx` |
 | Workbook SHA-256 | `ae0c07a92988e2ae51c3e1792f7b5ed82dc6b5b965ec9ff8fab3a63274e167b7` |
-| Schema version | 2 |
+| Schema version | 4 |
 | Data snapshot date | 2026-11-20 |
 | Simulated business date | 2026-11-20 |
 | Inventory age on business date | 0 days |
@@ -40,7 +40,7 @@
 | X03 | Each retailer's mapped distributor has an inventory record for every SKU | PASS | missing retailer x SKU inventory records at the mapped distributor: 0 |
 | X04 | Preferred brands exist in the product catalogue | PASS | unknown brands: none |
 | X05 | Database content exactly matches the parsed workbook | PASS | tables differing from the workbook: none |
-| X06 | Database schema is exactly schema.sql version 2 | PASS | user_version 2 (expected 2); tables, indexes and constraints compared object by object with a reference database built from schema.sql |
+| X06 | Database schema is exactly schema version 4 (schema.sql + schema_orders.sql) | PASS | user_version 4 (expected 4); tables, indexes, triggers and constraints compared object by object with a reference database built from schema.sql + schema_orders.sql |
 
 ## Tables and column mapping
 

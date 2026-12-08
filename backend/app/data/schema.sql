@@ -1,9 +1,18 @@
--- Marico GT telecalling agent - reference data schema (schema version 2).
+-- Marico GT telecalling agent - reference data schema.
+--
+-- Current schema (version 4) = this file + schema_orders.sql (order management).
+-- The statements in this file are unchanged since version 2; app/data/migrations/
+-- holds the frozen v2 schema and the v2 -> v3 and v3 -> v4 migration scripts.
 --
 -- v2 (2026-12-08): stock status must match the 0 / 1-15 / >=16 unit bands exactly;
 -- calling windows must be valid 24-hour HH:MM times. SQLite cannot alter CHECK
 -- constraints in place, so a v1 database is upgraded by a controlled rebuild
 -- (python -m app.data.loader --rebuild), never by CREATE TABLE IF NOT EXISTS.
+-- v3 (2026-12-08): order tables added by a non-destructive in-place migration
+-- (python -m app.data.migrate); a rebuild would lose orders and is refused once
+-- any order data exists.
+-- v4 (2026-12-08): triggers stop an inventory refresh from lowering a snapshot
+-- below the units reserved by confirmed orders (fail closed).
 --
 -- * Source: Marico_Synthetic_Data.xlsx, loaded by app/data/loader.py.
 -- * Every table is STRICT, so SQLite enforces declared column types.
@@ -11,9 +20,8 @@
 --   PRAGMA foreign_keys = ON).
 -- * Dates are ISO-8601 TEXT ('YYYY-MM-DD'); times are 'HH:MM' TEXT; money is
 --   whole Indian rupees (INTEGER) because every source price is a whole rupee.
--- * Order, cart, reservation and confirmation tables are intentionally NOT
---   created yet; their design is in docs/architecture_decisions.md and relies
---   on the keys declared here.
+-- * Order, cart, reservation and confirmation tables reference the keys declared
+--   here; they are defined in schema_orders.sql.
 
 CREATE TABLE IF NOT EXISTS dataset_metadata (
     key   TEXT PRIMARY KEY,

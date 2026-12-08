@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "description": "Curated, reviewable aliases for app/domain/sku_resolver.py. Every entry is an exact rule: token aliases fix known spellings, product aliases name a set of catalogue SKUs. Nothing here picks a pack size; the resolver still reports ambiguity. Fuzzy (approximate) matches are never listed here because they may only suggest, not resolve.",
+  "token_aliases": {
+    "advanced": "advansed",
+    "advance": "advansed",
+    "advanse": "advansed",
+    "aloevera": "aloe vera",
+    "setwet": "set wet",
+    "deo": "deodorant",
+    "deos": "deodorant",
+    "nariyal": "coconut",
+    "tel": "oil",
+    "oils": "oil",
+    "serums": "serum",
+    "gels": "gel"
+  },
+  "ignored_words": [
+    "a", "an", "the", "of", "and", "please", "wala", "wali", "wale",
+    "bottle", "bottles", "pack", "packs", "packet", "packets", "pouch", "pouches",
+    "jar", "jars", "tin", "tins", "can", "cans", "sku"
+  ],
+  "relative_size_words": [
+    "small", "smaller", "chhota", "chota", "chhoti", "choti",
+    "big", "bigger", "bada", "badi", "large", "medium", "mini", "jumbo", "family"
+  ],
+  "product_aliases": [
+    {
+      "phrase": "hair oil",
+      "sku_ids": ["P001", "P002", "P003", "P004", "P005", "P017", "P018"],
+      "note": "Coconut-based hair oils in the catalogue (category 'Coconut oil')."
+    },
+    {
+      "phrase": "cooking oil",
+      "sku_ids": ["P006", "P007", "P008"],
+      "note": "Saffola edible oils."
+    },
+    {
+      "phrase": "hair serum",
+      "sku_ids": ["P012", "P013"],
+      "note": "Livon Serum packs."
+    },
+    {
+      "phrase": "masala oats",
+      "sku_ids": ["P011"],
+      "note": "Saffola Masala Oats sachet."
+    }
+  ]
+}

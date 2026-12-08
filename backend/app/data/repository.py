@@ -24,10 +24,21 @@ from app.domain.models import (
 )
 
 
-def connect(database_path: Path | str) -> sqlite3.Connection:
-    """Open a connection with foreign keys on and manual transaction control."""
+DEFAULT_BUSY_TIMEOUT_MS = 5000
+
+
+def connect(database_path: Path | str, *, busy_timeout_ms: int = DEFAULT_BUSY_TIMEOUT_MS) -> sqlite3.Connection:
+    """Open a connection with foreign keys on and manual transaction control.
+
+    ``busy_timeout_ms``: how long a ``BEGIN IMMEDIATE`` waits for another
+    connection's write transaction before failing with "database is locked";
+    concurrent order confirmations queue on it instead of failing at once.
+    """
+    if busy_timeout_ms < 0:
+        raise ValueError("busy_timeout_ms cannot be negative")
     conn = sqlite3.connect(database_path, isolation_level=None)  # we issue BEGIN/COMMIT ourselves
     conn.row_factory = sqlite3.Row
+    conn.execute(f"PRAGMA busy_timeout = {int(busy_timeout_ms)}")
     conn.execute("PRAGMA foreign_keys = ON")
     if conn.execute("PRAGMA foreign_keys").fetchone()[0] != 1:
         conn.close()
@@ -104,6 +115,14 @@ def get_inventory(conn: sqlite3.Connection, distributor_id: str, sku_id: str) ->
         (distributor_id, sku_id),
     ).fetchone()
     return InventoryRecord.model_validate(dict(row)) if row else None
+
+
+def list_distributor_inventory(conn: sqlite3.Connection, distributor_id: str) -> list[InventoryRecord]:
+    """Every inventory snapshot row of one distributor, ordered by SKU."""
+    rows = conn.execute(
+        "SELECT * FROM distributor_inventory WHERE distributor_id = ? ORDER BY sku_id", (distributor_id,)
+    ).fetchall()
+    return [InventoryRecord.model_validate(dict(r)) for r in rows]
 
 
 def get_inventory_for_retailer(

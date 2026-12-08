@@ -18,6 +18,10 @@ import pytest
 from app.config import DEFAULT_SNAPSHOT_DATE, PROJECT_ROOT, Settings
 from app.data.loader import load_workbook_into_database
 from app.data.repository import connect
+from app.domain.catalogue import Catalogue
+from app.domain.context import RetailerContext
+from app.domain.sku_resolver import SkuResolver
+from app.services.retailer_intelligence import load_catalogue, load_retailer_context
 
 WORKBOOK_PATH = PROJECT_ROOT / "Marico_Synthetic_Data.xlsx"
 
@@ -59,6 +63,31 @@ def scratch_settings(settings: Settings, scratch_db: Path) -> Settings:
     return dataclasses.replace(settings, database_path=scratch_db)
 
 
+@pytest.fixture(scope="session")
+def catalogue(loaded_db: Path) -> Catalogue:
+    connection = connect(loaded_db)
+    try:
+        return load_catalogue(connection)
+    finally:
+        connection.close()
+
+
+@pytest.fixture(scope="session")
+def resolver(catalogue: Catalogue) -> SkuResolver:
+    return SkuResolver(catalogue)
+
+
+@pytest.fixture
+def context_for(conn: sqlite3.Connection, settings: Settings):
+    """``context_for(retailer_id, business_date=None)`` -> RetailerContext from the test database."""
+
+    def build(retailer_id: str, business_date=None) -> RetailerContext:
+        s = settings if business_date is None else dataclasses.replace(settings, business_date=business_date)
+        return load_retailer_context(conn, retailer_id, s)
+
+    return build
+
+
 @pytest.fixture
 def dump():
     """``dump(path, include_metadata=True)`` -> every row of every table."""
@@ -76,3 +105,28 @@ def dump_tables(database_path: Path, *, include_metadata: bool = True) -> dict[s
         return {t: sorted(connection.execute(f"SELECT * FROM {t}").fetchall()) for t in tables}
     finally:
         connection.close()
+
+
+# --- order management (Phase 3) ---------------------------------------------------
+
+
+@pytest.fixture
+def clock():
+    from order_helpers import FakeClock
+
+    return FakeClock()
+
+
+@pytest.fixture
+def order_conn(scratch_db: Path) -> Iterator[sqlite3.Connection]:
+    """A connection to a private copy of the loaded (current schema) database."""
+    connection = connect(scratch_db)
+    yield connection
+    connection.close()
+
+
+@pytest.fixture
+def service(order_conn: sqlite3.Connection, scratch_settings: Settings, clock):
+    from app.services.order_management import OrderService
+
+    return OrderService(order_conn, scratch_settings, clock=clock)
