@@ -28,6 +28,7 @@ from typing import Any
 from app.config import Settings, get_settings
 from app.data.loader import (
     COLUMN_MAPPING,
+    SCHEMA_FILES_LABEL,
     SCHEMA_VERSION,
     SOURCE_SHEETS,
     TABLES,
@@ -292,10 +293,10 @@ def run_checks(conn: sqlite3.Connection, settings: Settings) -> list[CheckResult
 
     # X06 the live database really has the current schema (constraints included) ----
     version = _one(conn, "PRAGMA user_version")
-    check("X06", f"Database schema is exactly schema version {SCHEMA_VERSION} (schema.sql + schema_orders.sql)",
+    check("X06", f"Database schema is exactly schema version {SCHEMA_VERSION} ({SCHEMA_FILES_LABEL})",
           schema_matches(conn),
           f"user_version {version} (expected {SCHEMA_VERSION}); tables, indexes, triggers and constraints "
-          "compared object by object with a reference database built from schema.sql + schema_orders.sql")
+          f"compared object by object with a reference database built from {SCHEMA_FILES_LABEL}")
 
     return results
 

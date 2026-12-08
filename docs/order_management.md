@@ -8,9 +8,9 @@ The future voice agent calls it; it never interprets speech itself.
 
 | Module | Role |
 |---|---|
-| `backend/app/data/schema_orders.sql` | Order tables, indexes and integrity triggers (schema v4 = `schema.sql` + this file) |
-| `backend/app/data/migrate.py` | In-place, non-destructive v2 / v3 → v4 migration (`python -m app.data.migrate`) |
-| `backend/app/data/migrations/` | Frozen v2 schema and the frozen v2 → v3 and v3 → v4 scripts |
+| `backend/app/data/schema_orders.sql` | Order tables, indexes and integrity triggers (schema v4 = `schema.sql` + this file; v5 adds `schema_calls.sql`, see `conversation_design.md`) |
+| `backend/app/data/migrate.py` | In-place, non-destructive v2 / v3 / v4 → v5 migration (`python -m app.data.migrate`) |
+| `backend/app/data/migrations/` | Frozen v2 schema and the frozen v2 → v3, v3 → v4 and v4 → v5 scripts |
 | `backend/app/data/loader.py` | Reference-data loader; rejects an inventory refresh that would leave confirmed reservations uncovered (§2a) |
 | `backend/app/domain/orders.py` | Pure models: statuses, transitions, result codes, views, read-back summary, confirmation contract |
 | `backend/app/services/order_management.py` | `OrderService`: cart, read-back, confirm, cancel, expire |
@@ -54,6 +54,11 @@ state above. `integration_status` describes delivery to the OMS:
 A confirmed order is never described as delivered to the distributor.
 
 ## 2. Tables (schema version 4)
+
+Schema version 5 (Phase 4) leaves these tables, indexes and triggers unchanged. It adds
+the call-record tables and two do-not-call triggers on `orders` (no new order for a
+suppressed retailer, no confirmation of its open order); both are defined in
+`schema_calls.sql` and described in `conversation_design.md` §3.
 
 Every table is STRICT and has foreign keys. Money is INTEGER rupees. Timestamps are UTC
 `YYYY-MM-DDTHH:MM:SS.mmmZ`, enforced by CHECK: `strftime(...) IS value`.
@@ -125,18 +130,19 @@ distributor-SKU always keeps its snapshot row.
 5. **Resolution is manual.** Correct the inventory source, or resolve the affected confirmed
    orders through an authorised review workflow (none exists yet), then load again.
 
-### Migration to v4 (from v2 or v3)
+### Migration to v5 (from v2, v3 or v4)
 
-`python -m app.data.migrate` upgrades a v2 or v3 database **in place**. The steps are frozen
-scripts, and applied DDL is never edited: v2 → v3 is `migrations/v2_to_v3.sql` (the order
-tables), and v3 → v4 is `migrations/v3_to_v4.sql` (the three inventory guard triggers). A
-v2 database goes straight to v4 in one transaction.
+`python -m app.data.migrate` upgrades a v2, v3 or v4 database **in place**. The steps are
+frozen scripts, and applied DDL is never edited: v2 → v3 is `migrations/v2_to_v3.sql` (the
+order tables), v3 → v4 is `migrations/v3_to_v4.sql` (the three inventory guard triggers)
+and v4 → v5 is `migrations/v4_to_v5.sql` (the Phase 4 call records). An older database
+goes straight to v5 in one transaction.
 
-1. Version gate: v4 with the exact current schema → no-op. v2 or v3 → continue. Anything
-   else (0, 1, 5, 99, …) is refused.
+1. Version gate: v5 with the exact current schema → no-op. v2, v3 or v4 → continue.
+   Anything else (0, 1, 6, 99, …) is refused.
 2. Every object (table, index, view, trigger) must equal the frozen schema of the source
-   version: `migrations/schema_v2.sql`, plus `v2_to_v3.sql` for v3. Unknown or modified
-   objects are refused and listed.
+   version: `migrations/schema_v2.sql`, plus `v2_to_v3.sql` for v3, plus `v3_to_v4.sql`
+   for v4. Unknown or modified objects are refused and listed.
 3. `integrity_check` and `foreign_key_check` must pass. No distributor-SKU may already hold
    fewer snapshot units than its confirmed reservations: the v4 rule is never installed
    over data that breaks it, and such a database is refused with the shortfalls listed.
@@ -145,17 +151,17 @@ v2 database goes straight to v4 in one transaction.
 5. One `BEGIN IMMEDIATE` transaction:
    - re-check the version and schema under the write lock;
    - run every statement of every remaining step;
-   - set `PRAGMA user_version = 4` and metadata `schema_version = 4`;
-   - before COMMIT, verify the exact v4 schema, foreign keys and the reservation rule;
+   - set `PRAGMA user_version = 5` and metadata `schema_version = 5`;
+   - before COMMIT, verify the exact v5 schema, foreign keys and the reservation rule;
      every pre-existing table, order tables included, must have an unchanged content
      digest, row counts must be unchanged, and new tables must be empty.
 
    Any failure rolls everything back.
 
 The migration only creates objects. The scripts contain no DROP, ALTER, UPDATE, DELETE or
-INSERT, and a test enforces this. Tests also prove that frozen v2 + both scripts = the
-current schema files, and that v3 → v4 adds exactly the three triggers and edits nothing
-already applied.
+INSERT, and a test enforces this. Tests also prove that frozen v2 + the three scripts = the
+current schema files, that v3 → v4 adds exactly the three triggers, and that v4 → v5 adds
+only the call-record objects, editing nothing already applied.
 
 The ordinary loader keeps working. It never writes order tables, and it reads
 `inventory_reservations` only for the check in §2a. A reload that would delete a product,
@@ -264,6 +270,12 @@ raise `pydantic.ValidationError`. Business outcomes are `ConfirmationResult.code
 
 `requires_fresh_readback` tells the agent when it must read back again before asking for
 confirmation.
+
+The Phase 4 agent keeps this contract unchanged. Its own interpreter also recognises a
+change request ("Yes, but change 10 to 15"), which it submits as `DECLINE`. The challenge
+is then DECLINED and its token can never be used again, the order returns to DRAFT, and
+the change goes through the normal cart operations to a fresh read-back
+(`docs/conversation_design.md` §6).
 
 ## 6. Atomic reservation
 
@@ -402,7 +414,7 @@ order.
 
 ```bash
 ../.venv/bin/python -m app.data.migrate --check   # report the schema version
-../.venv/bin/python -m app.data.migrate           # v2 or v3 -> v4 in place (backup first; no-op at v4)
+../.venv/bin/python -m app.data.migrate           # v2, v3 or v4 -> v5 in place (backup first; no-op at v5)
 ../.venv/bin/python -m app.services.order_demo    # end-to-end demo on a deleted copy of the database
 ../.venv/bin/python -m pytest tests/test_order_*.py tests/test_oms_outbox.py tests/test_migration.py \
     tests/test_inventory_reconciliation.py

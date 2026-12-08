@@ -12,6 +12,7 @@ import pytest
 
 from app.config import PROJECT_ROOT
 from app.data.loader import (
+    CALL_TABLES,
     COLUMN_MAPPING,
     ORDER_TABLES,
     SCHEMA_VERSION,
@@ -51,7 +52,11 @@ EXPECTED_ORDER_TABLES = {
     "orders", "order_lines", "confirmation_challenges", "inventory_reservations",
     "confirmation_idempotency", "oms_outbox", "order_events",
 }
-EXPECTED_TABLES = EXPECTED_REFERENCE_TABLES | EXPECTED_ORDER_TABLES
+# Schema v5 (schema_calls.sql): call records of the AI agent, never written by the loader.
+EXPECTED_CALL_TABLES = {
+    "call_sessions", "contact_suppressions", "complaints", "escalations", "callback_requests", "market_insights",
+}
+EXPECTED_TABLES = EXPECTED_REFERENCE_TABLES | EXPECTED_ORDER_TABLES | EXPECTED_CALL_TABLES
 EXPECTED_COUNTS = {
     "retailers": 100, "products": 20, "purchase_history": 1000, "distributor_inventory": 200,
     "retailer_preferences": 100, "call_scenarios": 19, "distributors": 10,
@@ -77,6 +82,11 @@ def test_order_tables_are_empty_after_a_load_and_unknown_to_the_loader(conn):
     assert not EXPECTED_ORDER_TABLES & {spec.name for spec in TABLES}  # the loader never writes them
     for table in EXPECTED_ORDER_TABLES:
         assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0, table
+
+
+def test_call_tables_are_unknown_to_the_loader(conn):
+    assert set(CALL_TABLES) == EXPECTED_CALL_TABLES
+    assert not EXPECTED_CALL_TABLES & {spec.name for spec in TABLES}  # the loader never writes them
 
 
 def test_foreign_keys_are_enforced_and_clean(conn):
@@ -310,8 +320,9 @@ def _make_v1_database(path: Path, source: Path) -> Path:
 
 def test_v1_schema_differs_from_current():
     assert V1_SCHEMA.read_text(encoding="utf-8") != (PROJECT_ROOT / "backend/app/data/schema.sql").read_text(encoding="utf-8")
-    # v2 added the stock/calling-window constraints, v3 the order tables, v4 the inventory refresh guard
-    assert SCHEMA_VERSION == 4
+    # v2 added the stock/calling-window constraints, v3 the order tables, v4 the inventory refresh guard,
+    # v5 the call records of the AI agent
+    assert SCHEMA_VERSION == 5
 
 
 def test_v1_database_is_refused_by_a_normal_load(tmp_path, loaded_db):

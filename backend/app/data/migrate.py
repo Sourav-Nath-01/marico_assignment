@@ -1,4 +1,4 @@
-"""Upgrade an older database to the current schema (v4) in place.
+"""Upgrade an older database to the current schema (v5) in place.
 
 Steps (frozen scripts in ``migrations/``; applied DDL is never edited):
 
@@ -6,19 +6,23 @@ Steps (frozen scripts in ``migrations/``; applied DDL is never edited):
 * v3 -> v4 ``v3_to_v4.sql``: two triggers that stop an inventory refresh (or any
   other writer) from lowering a snapshot below the units reserved by confirmed
   orders, or deleting a snapshot row that has reservations.
+* v4 -> v5 ``v4_to_v5.sql``: the call records of the AI agent (call sessions,
+  do-not-call suppressions, callbacks, complaints, escalations, market insights)
+  and their triggers, including the do-not-call guards on new and confirmed
+  orders. Only new objects; existing orders and reservations are untouched.
 
 Non-destructive. No existing table, index or row is changed or removed; the
-migration only creates objects and sets the schema version. A v2 database goes
-straight to v4 in one transaction.
+migration only creates objects and sets the schema version. A v2 or v3 database
+goes straight to v5 in one transaction.
 
-1. **Version gate.** ``user_version`` 4 with exactly the current schema: nothing
-   to do (running the migration again is a no-op). ``user_version`` 2 or 3:
+1. **Version gate.** ``user_version`` 5 with exactly the current schema: nothing
+   to do (running the migration again is a no-op). ``user_version`` 2, 3 or 4:
    continue. Anything else is refused (v1 needs ``python -m app.data.loader
    --rebuild``; unknown or future versions are never touched).
 2. **Exact source check.** Every object (table, index, trigger, view) must equal
    a reference database built from the frozen scripts for that version
-   (``schema_v2.sql``, plus ``v2_to_v3.sql`` for v3). Unknown or modified objects
-   are refused and listed.
+   (``schema_v2.sql``, plus ``v2_to_v3.sql`` for v3, plus ``v3_to_v4.sql`` for
+   v4). Unknown or modified objects are refused and listed.
 3. **Health check.** ``integrity_check`` and ``foreign_key_check`` must pass, and
    no distributor-SKU may already hold fewer snapshot units than its confirmed
    reservations (the v4 rule is never installed over data that breaks it).
@@ -27,7 +31,7 @@ straight to v4 in one transaction.
    (integrity, version, row counts, content digests) before anything is changed.
 5. **One transaction.** ``BEGIN IMMEDIATE``; the version and source schema are
    re-checked under the write lock; every statement of every remaining step runs;
-   then ``PRAGMA user_version = 4`` and the metadata ``schema_version``. Before
+   then ``PRAGMA user_version = 5`` and the metadata ``schema_version``. Before
    ``COMMIT`` the result must equal the current schema files exactly, pass
    ``foreign_key_check`` and the reservation check, every pre-existing table
    (orders included) must have the same content digest as before, and new tables
@@ -60,6 +64,7 @@ MIGRATIONS_DIR = Path(__file__).with_name("migrations")
 V2_SCHEMA_PATH = MIGRATIONS_DIR / "schema_v2.sql"
 V2_TO_V3_PATH = MIGRATIONS_DIR / "v2_to_v3.sql"
 V3_TO_V4_PATH = MIGRATIONS_DIR / "v3_to_v4.sql"
+V4_TO_V5_PATH = MIGRATIONS_DIR / "v4_to_v5.sql"
 OLDEST_MIGRATABLE_VERSION = 2
 TARGET_VERSION = SCHEMA_VERSION
 
@@ -70,7 +75,7 @@ METADATA_TABLE = "dataset_metadata"  # the only pre-existing table the migration
 
 def migration_steps() -> dict[int, tuple[Path, int]]:
     """``from_version -> (script, to_version)``; paths are read at call time."""
-    return {2: (V2_TO_V3_PATH, 3), 3: (V3_TO_V4_PATH, 4)}
+    return {2: (V2_TO_V3_PATH, 3), 3: (V3_TO_V4_PATH, 4), 4: (V4_TO_V5_PATH, 5)}
 
 
 if max(to for _, to in migration_steps().values()) != SCHEMA_VERSION:  # pragma: no cover - future bump guard
@@ -228,7 +233,7 @@ def _verify_backup(backup_path: Path, version: int, counts: dict[str, int], dige
 
 
 def migrate_database(database_path: Path | str) -> MigrationResult:
-    """Migrate ``database_path`` from schema v2 or v3 to the current version in place (see module docstring)."""
+    """Migrate ``database_path`` from schema v2, v3 or v4 to the current version in place (see module docstring)."""
     database_path = Path(database_path)
     if not database_path.is_file():
         raise FileNotFoundError(f"{database_path} does not exist; run python -m app.data.loader to create it")
@@ -308,7 +313,7 @@ def migrate_database(database_path: Path | str) -> MigrationResult:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description=f"Migrate the database to schema v{TARGET_VERSION} in place (from v2 or v3).")
+        description=f"Migrate the database to schema v{TARGET_VERSION} in place (from v2, v3 or v4).")
     parser.add_argument("--check", action="store_true", help="report the schema version only; change nothing")
     args = parser.parse_args(argv)
     database_path = get_settings().database_path

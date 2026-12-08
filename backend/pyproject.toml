@@ -5,9 +5,10 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "marico-gt-agent"
 version = "0.1.0"
-description = "AI-powered General Trade telecalling agent for Marico (candidate build challenge) - data and business-logic layers"
+description = "AI-powered General Trade telecalling agent for Marico (candidate build challenge) - data, business logic, order management and the text conversational agent"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "anthropic>=2.18,<3",
     "openpyxl>=3.1,<4",
     "pydantic>=2.7,<3",
 ]
@@ -21,8 +22,9 @@ dev = [
 include = ["app*"]
 
 [tool.setuptools.package-data]
-"app.data" = ["schema.sql"]
+"app.data" = ["schema.sql", "schema_orders.sql", "schema_calls.sql", "migrations/*.sql"]
 "app.domain" = ["sku_aliases.json"]
+"app.agent.prompts" = ["*.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

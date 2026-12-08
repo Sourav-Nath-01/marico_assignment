@@ -147,10 +147,22 @@ def test_canonical_units_are_all_understood_by_the_normaliser():
 
 
 def test_no_llm_or_paid_api_client_is_used_by_the_backend():
+    """The business logic never calls an LLM or a paid API.
+
+    Phase 4 added the conversational agent; its Anthropic client lives in exactly
+    one module (app/agent/anthropic_provider.py, imported only when the live
+    provider is chosen). Every other module - all of the data, domain and
+    service layers included - stays free of LLM and HTTP clients.
+    """
     app_dir = Path(__file__).resolve().parents[1] / "app"
-    pattern = re.compile(r"^\s*(?:import|from)\s+(anthropic|openai|httpx|requests|aiohttp|google|boto3)\b", re.M)
-    offenders = [str(p) for p in app_dir.rglob("*.py") if pattern.search(p.read_text())]
+    allowed = {app_dir / "agent" / "anthropic_provider.py": {"anthropic"}}
+    pattern = re.compile(r"^\s*(?:import|from)\s+(anthropic|openai|httpx\d*|requests|aiohttp|google|boto3)\b",
+                         re.M)
+    offenders = [f"{p.relative_to(app_dir)}: {name}" for p in sorted(app_dir.rglob("*.py"))
+                 for name in pattern.findall(p.read_text()) if name not in allowed.get(p, set())]
     assert offenders == []
+    for layer in ("data", "domain", "services"):
+        assert not any("anthropic" in p.read_text() for p in (app_dir / layer).rglob("*.py")), layer
 
 
 # -- regardless of confidence: stock is independent, no order is ever confirmed -------------------

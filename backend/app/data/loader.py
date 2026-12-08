@@ -13,7 +13,9 @@ Properties
   the same workbook reports 0 inserted / 0 updated / 0 deleted. (Upsert rather
   than delete-and-reload keeps rows that the order tables reference.)
 * **Reference tables only** - the loader never writes the order tables of
-  schema_orders.sql. A reload that would delete a product, retailer or
+  schema_orders.sql or the call records of schema_calls.sql (do-not-call
+  suppressions, callbacks, complaints, escalations), so a reload cannot erase
+  them. A reload that would delete a product, retailer or
   inventory row still referenced by an order fails its foreign-key check and is
   rolled back, so orders are never lost or orphaned.
 * **Confirmed reservations are protected (fail closed)** - inside the load
@@ -26,7 +28,7 @@ Properties
   cancelled or released automatically. Triggers enforce the same rule for any
   other writer (schema v4).
 
-Usage: ``python -m app.data.loader``. An older database (v2 or v3) is upgraded in
+Usage: ``python -m app.data.loader``. An older database (v2, v3 or v4) is upgraded in
 place by ``python -m app.data.migrate`` (non-destructive). ``python -m
 app.data.loader --rebuild`` (backup, rebuild, verify, replace) is only for
 databases without order data, e.g. the Phase 1 v1 schema.
@@ -63,10 +65,13 @@ from app.domain.models import (
     parse_pack_size,
 )
 
-SCHEMA_VERSION = 4  # v2: stock bands, 24-hour windows; v3: order tables; v4: inventory refresh guard
+# v2: stock bands, 24-hour windows; v3: order tables; v4: inventory refresh guard; v5: AI agent call records
+SCHEMA_VERSION = 5
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")                 # reference data (unchanged since v2)
 ORDERS_SCHEMA_PATH = Path(__file__).with_name("schema_orders.sql")   # order management (v3, v4)
-SCHEMA_PATHS = (SCHEMA_PATH, ORDERS_SCHEMA_PATH)
+CALLS_SCHEMA_PATH = Path(__file__).with_name("schema_calls.sql")     # AI agent call records (v5)
+SCHEMA_PATHS = (SCHEMA_PATH, ORDERS_SCHEMA_PATH, CALLS_SCHEMA_PATH)
+SCHEMA_FILES_LABEL = " + ".join(path.name for path in SCHEMA_PATHS)
 
 # Exact headers expected in each data sheet, in order.
 SOURCE_SHEETS: dict[str, tuple[str, ...]] = {
@@ -468,7 +473,7 @@ class LoadSummary:
 
 
 class SchemaUpgradeRequired(RuntimeError):
-    """The database uses an older or different schema; migrate it (v2, v3) or rebuild it (v1)."""
+    """The database uses an older or different schema; migrate it (v2, v3, v4) or rebuild it (v1)."""
 
 
 # Operational tables (schema_orders.sql). Never written by the loader; never
@@ -478,17 +483,23 @@ ORDER_TABLES: tuple[str, ...] = (
     "confirmation_idempotency", "oms_outbox", "order_events",
 )
 # Tables a database of this project may contain (indexes and triggers belong to them).
-KNOWN_TABLES = frozenset({"dataset_metadata", *(spec.name for spec in TABLES), *ORDER_TABLES})
+# Call records of the AI agent (schema_calls.sql, v5). Operational too: never written
+# by the loader, never recreated from the workbook.
+CALL_TABLES: tuple[str, ...] = (
+    "call_sessions", "contact_suppressions", "complaints", "escalations", "callback_requests", "market_insights",
+)
+OPERATIONAL_TABLES: tuple[str, ...] = ORDER_TABLES + CALL_TABLES
+KNOWN_TABLES = frozenset({"dataset_metadata", *(spec.name for spec in TABLES), *OPERATIONAL_TABLES})
 # Versions the controlled rebuild may replace: 1 = Phase 1 as first delivered,
-# 2 = Phase 1/2 reference data; 3 and 4 only while every order table is empty.
-REBUILDABLE_VERSIONS = frozenset({1, 2, 3, SCHEMA_VERSION})
-MIGRATABLE_VERSIONS = frozenset({2, 3})  # upgraded in place by app.data.migrate
+# 2 = Phase 1/2 reference data; 3, 4 and 5 only while every operational table is empty.
+REBUILDABLE_VERSIONS = frozenset({1, 2, 3, 4, SCHEMA_VERSION})
+MIGRATABLE_VERSIONS = frozenset({2, 3, 4})  # upgraded in place by app.data.migrate
 REBUILD_HINT = "run: python -m app.data.loader --rebuild (it backs up the database first)"
 MIGRATE_HINT = "run: python -m app.data.migrate (in-place and non-destructive; it backs up the database first)"
 
 
 def schema_script() -> str:
-    """The complete current schema: reference tables, then order tables."""
+    """The complete current schema: reference tables, then order tables, then call records."""
     return "\n".join(path.read_text(encoding="utf-8") for path in SCHEMA_PATHS)
 
 
@@ -515,13 +526,29 @@ def schema_matches(conn: sqlite3.Connection) -> bool:
     return version == SCHEMA_VERSION and schema_signature(conn) == expected_schema_signature()
 
 
+def operational_schema_problem(conn: sqlite3.Connection) -> str | None:
+    """Why application code must not run on this connection, or None if it may.
+
+    It may when the database is exactly the current schema - every table, index
+    and integrity trigger - and foreign keys are enforced. Used to fail closed at
+    startup (the conversational agent refuses to start otherwise).
+    """
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    if not schema_matches(conn):
+        return (f"the database schema (user_version {version}) is not exactly schema v{SCHEMA_VERSION}: a table, "
+                f"index or integrity trigger is missing or different")
+    if conn.execute("PRAGMA foreign_keys").fetchone()[0] != 1:
+        return "foreign keys are not enforced on this connection"
+    return None
+
+
 def initialise_schema(conn: sqlite3.Connection) -> None:
     """Create the schema in a new database, or confirm an existing one is exactly current.
 
     ``CREATE TABLE IF NOT EXISTS`` never changes an existing table, so it is not
-    relied on for upgrades: an older or drifted schema is refused. A v2 database
-    or v3 database must go through ``app.data.migrate`` (in place, keeps every
-    row); a v1 database through :func:`rebuild_database`.
+    relied on for upgrades: an older or drifted schema is refused. A v2, v3 or v4
+    database must go through ``app.data.migrate`` (in place, keeps every row); a
+    v1 database through :func:`rebuild_database`.
     """
     version = conn.execute("PRAGMA user_version").fetchone()[0]
     if version == 0:
@@ -537,7 +564,7 @@ def initialise_schema(conn: sqlite3.Connection) -> None:
     elif version == SCHEMA_VERSION:
         if schema_signature(conn) != expected_schema_signature():
             raise SchemaUpgradeRequired(
-                f"database schema (version {version}) differs from schema.sql + schema_orders.sql; "
+                f"database schema (version {version}) differs from {SCHEMA_FILES_LABEL}; "
                 "inspect it manually - it is never rebuilt or altered automatically"
             )
     elif version in MIGRATABLE_VERSIONS:
@@ -782,8 +809,10 @@ def rebuild_database(workbook_path: Path, database_path: Path) -> RebuildResult:
     """Rebuild the generated reference database from the workbook, safely.
 
     A rebuild recreates the reference tables from the workbook; order data
-    cannot be recreated, so a database whose order tables hold any row is
-    refused. Upgrade a v2 or v3 database with ``app.data.migrate`` instead.
+    cannot be recreated, nor can call records (do-not-call suppressions,
+    callbacks, complaints, escalations), so a database whose operational tables
+    hold any row is refused. Upgrade a v2, v3 or v4 database with
+    ``app.data.migrate`` instead.
 
     1. Refuse unless the database holds only known tables (no other tables, no
        views, no triggers other than those of the current schema), has a known
@@ -817,11 +846,13 @@ def rebuild_database(workbook_path: Path, database_path: Path) -> RebuildResult:
         if old.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
             raise RuntimeError("refusing to rebuild: integrity_check failed; inspect the database manually")
         previous_counts = _table_counts(old)
-        order_rows = {name: previous_counts[name] for name in ORDER_TABLES if previous_counts.get(name)}
+        order_rows = {name: previous_counts[name] for name in OPERATIONAL_TABLES if previous_counts.get(name)}
         if order_rows:
+            which = "order tables" if order_rows.keys() & set(ORDER_TABLES) else "call record tables"
             raise RuntimeError(
-                f"refusing to rebuild: order tables hold rows {order_rows}; a rebuild would discard orders, "
-                "reservations and confirmations. Order data is never deleted automatically."
+                f"refusing to rebuild: {which} hold rows {order_rows}; a rebuild would discard orders, "
+                "reservations, confirmations and call records (do-not-call suppressions, callbacks, complaints, "
+                "escalations). Operational data is never deleted automatically."
             )
 
         backup_dir = database_path.parent / "backups"
@@ -884,7 +915,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Load Marico_Synthetic_Data.xlsx into SQLite.")
     parser.add_argument("--rebuild", action="store_true",
                         help="controlled rebuild of a database without order data (backup, verify, replace); "
-                             "upgrade a v2 or v3 database with python -m app.data.migrate instead")
+                             "upgrade a v2, v3 or v4 database with python -m app.data.migrate instead")
     args = parser.parse_args(argv)
     settings = get_settings()
 
