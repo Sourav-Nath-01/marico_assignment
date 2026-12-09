@@ -37,7 +37,7 @@ The detailed engineering documents remain the reference:
 | Speech | `SpeechToText` and `TextToSpeech` protocols, with Sarvam Saaras v4 and Bulbul v3 adapters and scripted stand-ins | Scripted: TESTED. Sarvam: BUILT, NOT RUN LIVE |
 | API | FastAPI with a `CallManager` (per-call lock, one SQLite worker thread) and per-stage latency metrics | TESTED |
 | Console | React, Vite and TypeScript. Turn-based voice: one recorded utterance per turn as 16 kHz WAV | TESTED (SIMULATED) in Chrome with a fake microphone |
-| Default model | `claude-opus-5-5`, effort `low`, automatic prompt caching of the growing prefix | BUILT, NOT RUN LIVE |
+| Default model | `claude-opus-5-5`, effort `low`. Automatic prompt caching of the growing prefix is enabled by default through `MARICO_AGENT_PROMPT_CACHING` (default 1). It uses top-level `cache_control` with the 5-minute TTL and no explicit breakpoints. Setting the variable to 0 disables it through configuration | BUILT, NOT RUN LIVE |
 
 **What the prototype is not.** These limits apply to everything in Part 1:
 
@@ -168,7 +168,7 @@ Every figure in §2.2 is recomputed by `docs/submission/calculations/estimates.p
 | A7 | Ring time: unanswered / answered | 30 s / 10 s | Illustrative. |
 | A8 | Burst headroom | 1.5× | Allows for uneven arrivals within the peak, retries and failover. |
 | A9 | Model requests per call | 12.63 | Measured (SIMULATED). |
-| A10 | Tokens per call | about 117,000 input (91% cache reads) and 2,700 output | Measured characters ÷ 3.0 characters per token, plus 150 thinking tokens per request (assumed). See `D_business_impact.md` §5.2. |
+| A10 | Tokens per call | about 130,000 input (86% billed as cache reads) and 2,300 output | Measured characters ÷ 3.0 characters per token; 150 thinking tokens per request (assumed), which are output when generated and input on later requests; a 95% cache-hit ratio (assumed, not measured). See `D_business_impact.md` §5.2. |
 | A11 | Agent utterances per call | 6 | Measured: 5 retailer turns, each answered once, plus the opening line. |
 | A12 | Records and events per call | 28 records, 29 events | Measured basis, defined in §2.2 under "Events". |
 
@@ -219,8 +219,8 @@ attempts per connected call   = 1.39 / 0.973 = 1.4286 = 1 / 0.70
 **Model.**
 
 * Requests: 27.78 × 12.63 = **351 per second** (526 with headroom); 6.3 million a day.
-* Input tokens: about **195 million per minute** at peak, 91% of them cache reads. That is about 59 billion a day.
-* Output tokens, thinking included: about **4.6 million per minute**; 1.4 billion a day.
+* Input tokens: about **216 million per minute** at peak, 86% of them cache reads at the assumed 95% hit ratio. That is about 65 billion a day.
+* Output tokens, thinking included: about **3.8 million per minute**; 1.1 billion a day.
 * These volumes need a capacity agreement with the model provider before launch. Default rate limits cannot be assumed. Whether cache reads count toward input-token limits must be confirmed for the chosen model.
 
 **Events.** An event is published for every record a call persists, plus one when the call ends. Per call, from the measurement:
@@ -264,7 +264,7 @@ attempts per connected call   = 1.39 / 0.973 = 1.4286 = 1 / 0.70
 | 350 requests per second | 351 | 27.78 × 12.63 measured requests per call | Supported |
 | 556 events per second | 805 | 27.78 × 28.97 records and events per call | **Corrected.** 556 came from an assumed 20 events per call. The measured basis gives 28.97. |
 | 550 inserts per second | 777 | 27.78 × 27.97 | **Corrected**, for the same reason |
-| 100,000 input tokens per call | about 117,000 | 351,440 characters ÷ 3.0 characters per token | **Corrected.** The earlier 3.5 characters per token did not allow for the larger 4.7+ tokenizer. |
+| 100,000 input tokens per call | about 130,000 | 351,440 characters ÷ 3.0 characters per token, plus earlier thinking carried as input (150 tokens per request) | **Corrected.** The earlier 3.5 characters per token did not allow for the larger 4.7+ tokenizer, and earlier thinking was not counted as input. |
 
 ### 2.3 Target architecture
 

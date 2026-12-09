@@ -25,7 +25,10 @@ M = MEASURED["summary"]
 
 # --------------------------------------------------------------------------- published prices
 FX_INR_PER_USD = 92.54            # ECB reference rate 2026-12-08 (api.frankfurter.dev, read 2026-12-09)
-ANTHROPIC = {                     # USD per million tokens, platform.claude.com/docs/en/about-claude/pricing (read 2026-12-09)
+# USD per million tokens, platform.claude.com/docs/en/about-claude/pricing (read 2026-12-09).
+# "input" is the base price for uncached input; "write_5m" is a 5-minute cache write (1.25x input);
+# "read" is a cache read (0.05x input on Opus 5.5 and Sonnet 5.5, 0.1x on Haiku 5.5).
+ANTHROPIC = {
     "claude-opus-5-5":   {"input": 4.00, "write_5m": 5.00, "read": 0.20, "output": 20.00},
     "claude-sonnet-5-5": {"input": 2.00, "write_5m": 2.50, "read": 0.10, "output": 10.00},
     "claude-haiku-5-5":  {"input": 0.10, "write_5m": 0.125, "read": 0.01, "output": 0.50},  # prompts <= 100k tokens
@@ -47,9 +50,19 @@ ASSUMED = {
     "connected_calls_per_day": 500_000, "peak_share": 0.40, "peak_hours": 2, "call_seconds": 180,
     "headroom": 1.5, "answer_rate": 0.70, "ring_unanswered_s": 30, "ring_answered_s": 10,
     # tokens: characters per token (the 4.7+ tokenizer yields ~30% more tokens than older ones) and
-    # thinking tokens per request at effort "low" (unmeasured; billed as output)
+    # thinking tokens per request at effort "low" (unmeasured; billed as output when generated, and as
+    # input on every later request of the call, because Opus 5.5 keeps earlier thinking in context)
     "chars_per_token": {"conservative": 2.5, "base": 3.0, "optimistic": 3.5},
     "thinking_tokens_per_request": {"conservative": 300, "base": 150, "optimistic": 50},
+    # prompt-cache hit ratio k = cache-read tokens / R, where R ("reusable") is the whole input of
+    # the previous request, summed over every request of a call after the first (token-weighted).
+    # NOT MEASURED. The scripted calls show hits are possible (every request repeats the previous
+    # one exactly; at most 5 of 20 lookback positions are appended), but only live
+    # usage.cache_read_input_tokens can measure the ratio. Simplifications (D section 5.2): every
+    # token not read is billed as a cache write, i.e. a miss is a full rewrite (conservative: the
+    # API writes only past the longest cached prefix within the 20-position lookback), and there
+    # is no uncached tail after the breakpoint.
+    "cache_hit_ratio": {"conservative": 0.80, "base": 0.95, "optimistic": 1.00},
     # speech
     "stt_billed_minutes": {"conservative": 3.0, "base": 2.0, "optimistic": 1.0},
     "tts_chars": {"conservative": 1200, "base": 800, "optimistic": 800},
@@ -68,6 +81,7 @@ ASSUMED = {
 
 def capacity() -> dict[str, float]:
     a = ASSUMED
+    base = llm("base", "claude-opus-5-5")
     peak_calls = a["connected_calls_per_day"] * a["peak_share"]
     starts = peak_calls / (a["peak_hours"] * 3600)
     concurrent = starts * a["call_seconds"]
@@ -92,42 +106,73 @@ def capacity() -> dict[str, float]:
         "events_per_call": events, "events_per_s": starts * events, "events_per_s_headroom": starts * events * h,
         "off_peak_starts_per_s": a["connected_calls_per_day"] * (1 - a["peak_share"]) / (7 * 3600),
         "implied_outlets_on_reorder_cycle": a["connected_calls_per_day"] / DATASET["calls_per_outlet_per_day"],
+        "llm_input_tokens_per_min_peak_base": starts * 60 * base["input"],
+        "llm_output_tokens_per_min_peak_base": starts * 60 * (base["visible_output"] + base["thinking_output"]),
+        "llm_input_tokens_per_day_base": a["connected_calls_per_day"] * base["input"],
+        "llm_output_tokens_per_day_base": a["connected_calls_per_day"] * (base["visible_output"] + base["thinking_output"]),
     }
 
 
-def llm_call_cost(call: dict, prices: dict, cpt: float, thinking: int, cached: bool = True,
-                  shared_prefix_chars: float = 0) -> tuple[float, dict]:
-    """USD for one call. Automatic prompt caching as configured (top-level cache_control): the first
-    request writes its input; each later request reads the previous request's input and writes only
-    the new part. shared_prefix_chars > 0 models a prefix that is identical across calls and already
-    cached by an earlier call (read, not written) - an optimisation, not the current configuration."""
-    tokens = [c / cpt for c in call["input_chars_per_request"]]
-    output = call["model_output_chars"] / cpt + thinking * len(tokens)
+def llm_call_tokens(call: dict, cpt: float, thinking: int, hit: float, cached: bool = True,
+                    shared_prefix_chars: float = 0) -> dict[str, float]:
+    """Billed tokens for one call, by component.
+
+    Input: the measured characters of each request / cpt, plus the thinking of every earlier
+    response in the call (request j carries j of them). The scripted requests hold empty
+    thinking placeholders, so this term is added here.
+
+    Caching as configured (top-level cache_control, 5-minute TTL): request j can read the whole
+    previous request's input from the cache and writes only what is new. With hit ratio h, the
+    reads are h x (sum of the previous inputs); everything else is billed at the write price. That
+    treats a miss as a full rewrite and assumes no uncached tail after the breakpoint (both
+    simplifications; D section 5.2). With cached=False, all input is billed at the base
+    price. shared_prefix_chars > 0 models a prefix identical across calls, already cached by an
+    earlier call - an optimisation, not the current configuration.
+    """
+    per_request = [chars / cpt + thinking * j for j, chars in enumerate(call["input_chars_per_request"])]
+    total = sum(per_request)
+    tokens = {"requests": len(per_request), "input": total, "reusable": sum(per_request[:-1]) + shared_prefix_chars / cpt,
+              "visible_output": call["model_generated_chars"] / cpt, "thinking_output": thinking * len(per_request)}
     if cached:
-        shared = shared_prefix_chars / cpt
-        write = tokens[0] - shared + sum(tokens[i] - tokens[i - 1] for i in range(1, len(tokens)))
-        read = shared + sum(tokens[:-1])
-        usd = (write * prices["write_5m"] + read * prices["read"] + output * prices["output"]) / 1e6
-        return usd, {"write": write, "read": read, "output": output, "requests": len(tokens)}
-    usd = (sum(tokens) * prices["input"] + output * prices["output"]) / 1e6
-    return usd, {"uncached": sum(tokens), "output": output, "requests": len(tokens)}
+        tokens["cache_read"] = hit * tokens["reusable"]
+        tokens["cache_write"] = total - tokens["cache_read"]
+        tokens["uncached_input"] = 0.0
+    else:
+        tokens.update(cache_read=0.0, cache_write=0.0, uncached_input=total)
+    return tokens
+
+
+COMPONENT_PRICE = {"uncached_input": "input", "cache_write": "write_5m", "cache_read": "read",
+                   "visible_output": "output", "thinking_output": "output"}
 
 
 def mean(values: list[float]) -> float:
     return sum(values) / len(values)
 
 
-def llm(scenario: str, model: str, cached: bool = True, shared_prefix_chars: float = 0) -> dict[str, float]:
-    a = ASSUMED
-    runs = [llm_call_cost(c, ANTHROPIC[model], a["chars_per_token"][scenario], a["thinking_tokens_per_request"][scenario],
-                          cached, shared_prefix_chars) for c in CALLS]
-    out = {"usd": mean([r[0] for r in runs])}
-    for key in runs[0][1]:
-        out[key] = mean([r[1][key] for r in runs])
-    out["input_tokens_per_request"] = mean([sum(c["input_chars_per_request"]) / len(c["input_chars_per_request"])
-                                            for c in CALLS]) / a["chars_per_token"][scenario]
-    out["output_tokens_per_request"] = out["output"] / out["requests"]
+def llm(scenario: str, model: str, cached: bool = True, shared_prefix_chars: float = 0,
+        hit: float | None = None) -> dict[str, float]:
+    """Mean billed tokens and USD per connected call, by component, over the scripted calls."""
+    a, prices = ASSUMED, ANTHROPIC[model]
+    h = a["cache_hit_ratio"][scenario] if hit is None else hit
+    runs = [llm_call_tokens(c, a["chars_per_token"][scenario], a["thinking_tokens_per_request"][scenario], h, cached,
+                            shared_prefix_chars) for c in CALLS]
+    out = {key: mean([r[key] for r in runs]) for key in runs[0]}
+    for key, price in COMPONENT_PRICE.items():
+        out["usd_" + key] = out[key] * prices[price] / 1e6
+    out["usd"] = sum(out["usd_" + key] for key in COMPONENT_PRICE)
+    out["hit_ratio"] = h if cached else 0.0
+    out["read_share_of_input"] = out["cache_read"] / out["input"]
+    out["input_tokens_per_request"] = mean([r["input"] / r["requests"] for r in runs])
+    out["output_tokens_per_request"] = mean([(r["visible_output"] + r["thinking_output"]) / r["requests"] for r in runs])
     return out
+
+
+def breakeven_hit_ratio(scenario: str, model: str) -> float:
+    """Hit ratio below which caching costs more than sending everything uncached:
+    write x (T - h R) + read x h R = input x T  =>  h = (write - input) T / ((write - read) R)."""
+    t, p = llm(scenario, model, hit=1.0), ANTHROPIC[model]
+    return (p["write_5m"] - p["input"]) * t["input"] / ((p["write_5m"] - p["read"]) * t["reusable"])
 
 
 def unit_economics(scenario: str, model: str = "claude-opus-5-5") -> dict[str, float]:
@@ -166,25 +211,51 @@ def unit_economics(scenario: str, model: str = "claude-opus-5-5") -> dict[str, f
     }
 
 
+def print_components(scenario: str, model: str = "claude-opus-5-5") -> None:
+    p = ANTHROPIC[model]
+    c, u = llm(scenario, model), llm(scenario, model, cached=False)
+    print(f"  -- {scenario}: {ASSUMED['chars_per_token'][scenario]} characters per token, "
+          f"{ASSUMED['thinking_tokens_per_request'][scenario]} thinking tokens per request, cache-hit ratio "
+          f"{c['hit_ratio']:.0%} (assumed); {c['requests']:.2f} requests per call")
+    print(f"     {'component':16} {'tokens':>9} {'USD/M':>7} {'USD':>8} {'Rs':>7}   | no caching: {'tokens':>9} {'USD':>8} {'Rs':>7}")
+    for key, price in COMPONENT_PRICE.items():
+        print(f"     {key:16} {c[key]:9,.0f} {p[price]:7.2f} {c['usd_' + key]:8.4f} {c['usd_' + key] * FX_INR_PER_USD:7.2f}"
+              f"   |             {u[key]:9,.0f} {u['usd_' + key]:8.4f} {u['usd_' + key] * FX_INR_PER_USD:7.2f}")
+    print(f"     {'total':16} {c['input'] + c['visible_output'] + c['thinking_output']:9,.0f} {'':7} {c['usd']:8.4f} "
+          f"{c['usd'] * FX_INR_PER_USD:7.2f}   |             {u['input'] + u['visible_output'] + u['thinking_output']:9,.0f} "
+          f"{u['usd']:8.4f} {u['usd'] * FX_INR_PER_USD:7.2f}")
+    print(f"     input {c['input']:,.0f} tokens, of which reusable {c['reusable']:,.0f} ({c['reusable'] / c['input']:.1%});"
+          f" read from cache {c['cache_read']:,.0f} ({c['read_share_of_input']:.1%}); per request: input "
+          f"{c['input_tokens_per_request']:,.0f}, output {c['output_tokens_per_request']:,.0f}")
+
+
 def main() -> None:
     cap = capacity()
     print("== Capacity (B_architecture.md section 2)")
     for key, value in cap.items():
-        print(f"  {key:34} {value:,.2f}")
+        print(f"  {key:38} {value:,.2f}")
+    print(f"\n== LLM cost components per connected call, claude-opus-5-5 (mean over {len(CALLS)} scripted calls; "
+          f"Rs {FX_INR_PER_USD} per USD)")
+    for scenario in SCENARIOS:
+        print_components(scenario)
+    print("\n== Base case: cost per call against the cache-hit ratio (claude-opus-5-5)")
+    for hit in (1.0, 0.95, 0.9, 0.8, 0.5, 0.0):
+        c = llm("base", "claude-opus-5-5", hit=hit)
+        print(f"     hit {hit:4.0%}: ${c['usd']:.4f}  Rs {c['usd'] * FX_INR_PER_USD:6.2f}")
+    u = llm("base", "claude-opus-5-5", cached=False)
+    print(f"     caching off: ${u['usd']:.4f}  Rs {u['usd'] * FX_INR_PER_USD:6.2f}")
+    for scenario in SCENARIOS:
+        print(f"     break-even hit ratio against caching off, {scenario}: {breakeven_hit_ratio(scenario, 'claude-opus-5-5'):.1%}")
     tools_only = M["tool_definitions_chars"]
     tools_and_system = tools_only + M["system_prompt_chars_last_call"]
-    print("\n== LLM per connected call (mean over the scripted calls; USD; Rs at", FX_INR_PER_USD, ")")
+    print("\n== LLM per connected call by model (USD; each at its scenario's assumptions)")
     for scenario in SCENARIOS:
         for model in ANTHROPIC:
             c, u = llm(scenario, model), llm(scenario, model, cached=False)
             t, ts = llm(scenario, model, shared_prefix_chars=tools_only), llm(scenario, model, shared_prefix_chars=tools_and_system)
             print(f"  {scenario:12} {model:18} cached ${c['usd']:.4f} (Rs {c['usd'] * FX_INR_PER_USD:5.2f})"
-                  f"  uncached ${u['usd']:.4f}  shared tools ${t['usd']:.4f}  shared tools+system ${ts['usd']:.4f}"
-                  f"  per day ${c['usd'] * ASSUMED['connected_calls_per_day']:,.0f}")
-        c = llm(scenario, "claude-opus-5-5")
-        print(f"  {'':12} tokens: input/request {c['input_tokens_per_request']:,.0f}  output/request "
-              f"{c['output_tokens_per_request']:,.0f} (thinking {ASSUMED['thinking_tokens_per_request'][scenario]})  per call:"
-              f" write {c['write']:,.0f} read {c['read']:,.0f} output {c['output']:,.0f}")
+                  f"  caching off ${u['usd']:.4f} (Rs {u['usd'] * FX_INR_PER_USD:5.2f})  shared tools ${t['usd']:.4f}"
+                  f"  shared tools+system ${ts['usd']:.4f}  per day ${c['usd'] * ASSUMED['connected_calls_per_day']:,.0f}")
     print("\n== Unit economics (D_business_impact.md; Opus 5.5 as configured, cached; INR)")
     for scenario in SCENARIOS:
         u = unit_economics(scenario)
@@ -193,7 +264,8 @@ def main() -> None:
             print(f"     {key:36} {value:,.4f}")
         for model in ("claude-sonnet-5-5", "claude-haiku-5-5"):
             m = unit_economics(scenario, model)
-            print(f"     {'per_call with ' + model:36} {m['per_call']:,.4f}  per order {m['per_order']:,.2f}")
+            print(f"     {'per_call with ' + model:36} {m['per_call']:,.4f}  per order {m['per_order']:,.2f}"
+                  f"  break-even margin {m['breakeven_margin']:.1%}")
     print("\n  telephony: each Rs 0.10 per billed minute adds Rs", f"{0.10 * ASSUMED['call_seconds'] / 60:.2f}",
           "per connected call (connected minutes only)")
 

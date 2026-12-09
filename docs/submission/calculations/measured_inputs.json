@@ -35,6 +35,11 @@
    "min": 513,
    "max": 4384
   },
+  "model_generated_chars": {
+   "mean": 1185.9,
+   "min": 181,
+   "max": 2254
+  },
   "agent_spoken_chars": {
    "mean": 803.37,
    "min": 209,
@@ -44,6 +49,13 @@
    "mean": 8.87,
    "min": 1,
    "max": 20
+  },
+  "model_output_chars_note": "JSON of the assistant content blocks, wrappers and scripted thinking placeholders included; model_generated_chars counts text and tool calls only",
+  "cache_prefix_check": {
+   "request_pairs": 349,
+   "pairs_where_the_previous_request_is_not_repeated_exactly": 0,
+   "max_lookback_positions_appended_between_requests": 5,
+   "lookback_limit": 20
   }
  },
  "calls": [
@@ -69,6 +81,10 @@
     38176
    ],
    "model_output_chars": 2926,
+   "model_generated_chars": 1337,
+   "prefix_pairs": 13,
+   "prefix_breaks": 0,
+   "max_positions_appended": 3,
    "agent_spoken_chars": 942,
    "db_rows_written": 11
   },
@@ -94,6 +110,10 @@
     38326
    ],
    "model_output_chars": 2961,
+   "model_generated_chars": 1372,
+   "prefix_pairs": 13,
+   "prefix_breaks": 0,
+   "max_positions_appended": 3,
    "agent_spoken_chars": 994,
    "db_rows_written": 11
   },
@@ -116,6 +136,10 @@
     33288
    ],
    "model_output_chars": 2106,
+   "model_generated_chars": 976,
+   "prefix_pairs": 10,
+   "prefix_breaks": 0,
+   "max_positions_appended": 3,
    "agent_spoken_chars": 648,
    "db_rows_written": 2
   },
@@ -141,6 +165,10 @@
     38227
    ],
    "model_output_chars": 2823,
+   "model_generated_chars": 1247,
+   "prefix_pairs": 13,
+   "prefix_breaks": 0,
+   "max_positions_appended": 3,
    "agent_spoken_chars": 856,
    "db_rows_written": 11
   },
@@ -157,6 +185,10 @@
     24476
    ],
    "model_output_chars": 996,
+   "model_generated_chars": 412,
+   "prefix_pairs": 4,
+   "prefix_breaks": 0,
+   "max_positions_appended": 3,
    "agent_spoken_chars": 326,
    "db_rows_written": 2
   },
@@ -185,6 +217,10 @@
     37061
    ],
    "model_output_chars": 3326,
+   "model_generated_chars": 1490,
+   "prefix_pairs": 16,
+   "prefix_breaks": 0,
+   "max_positions_appended": 3,
    "agent_spoken_chars": 997,
    "db_rows_written": 11
   },
@@ -211,6 +247,10 @@
     36840
    ],
    "model_output_chars": 3769,
+   "model_generated_chars": 2191,
+   "prefix_pairs": 14,
+   "prefix_breaks": 0,
+   "max_positions_appended": 5,
    "agent_spoken_chars": 1317,
    "db_rows_written": 14
   },
@@ -239,6 +279,10 @@
     36697
    ],
    "model_output_chars": 3295,
+   "model_generated_chars": 1458,
+   "prefix_pairs": 16,
+   "prefix_breaks": 0,
+   "max_positions_appended": 3,
    "agent_spoken_chars": 946,
    "db_rows_written": 14
   },
@@ -258,6 +302,10 @@
     25893
    ],
    "model_output_chars": 1415,
+   "model_generated_chars": 695,
+   "prefix_pairs": 7,
+   "prefix_breaks": 0,
+   "max_positions_appended": 3,
    "agent_spoken_chars": 394,
    "db_rows_written": 3
   },
@@ -285,6 +333,10 @@
     34784
    ],
    "model_output_chars": 3134,
+   "model_generated_chars": 1439,
+   "prefix_pairs": 15,
+   "prefix_breaks": 0,
+   "max_positions_appended": 3,
    "agent_spoken_chars": 958,
    "db_rows_written": 11
   },
@@ -312,6 +364,10 @@
     34794
    ],
    "model_output_chars": 3137,
+   "model_generated_chars": 1562,
+   "prefix_pairs": 15,
+   "prefix_breaks": 0,
+   "max_positions_appended": 3,
    "agent_spoken_chars": 1033,
    "db_rows_written": 12
   },
@@ -329,6 +385,10 @@
     24388
    ],
    "model_output_chars": 932,
+   "model_generated_chars": 389,
+   "prefix_pairs": 5,
+   "prefix_breaks": 0,
+   "max_positions_appended": 3,
    "agent_spoken_chars": 298,
    "db_rows_written": 1
   },
@@ -348,6 +408,10 @@
     25897
    ],
    "model_output_chars": 1393,
+   "model_generated_chars": 669,
+   "prefix_pairs": 7,
+   "prefix_breaks": 0,
+   "max_positions_appended": 3,
    "agent_spoken_chars": 411,
    "db_rows_written": 3
   },
@@ -374,6 +438,10 @@
     34072
    ],
    "model_output_chars": 2907,
+   "model_generated_chars": 1362,
+   "prefix_pairs": 14,
+   "prefix_breaks": 0,
+   "max_positions_appended": 3,
    "agent_spoken_chars": 912,
    "db_rows_written": 11
   },
@@ -400,6 +468,10 @@
     34702
    ],
    "model_output_chars": 2942,
+   "model_generated_chars": 1397,
+   "prefix_pairs": 14,
+   "prefix_breaks": 0,
+   "max_positions_appended": 3,
    "agent_spoken_chars": 980,
    "db_rows_written": 11
   },
@@ -426,6 +498,10 @@
     34855
    ],
    "model_output_chars": 2920,
+   "model_generated_chars": 1375,
+   "prefix_pairs": 14,
+   "prefix_breaks": 0,
+   "max_positions_appended": 3,
    "agent_spoken_chars": 967,
    "db_rows_written": 11
   },
@@ -452,6 +528,10 @@
     35090
    ],
    "model_output_chars": 2939,
+   "model_generated_chars": 1394,
+   "prefix_pairs": 14,
+   "prefix_breaks": 0,
+   "max_positions_appended": 3,
    "agent_spoken_chars": 979,
    "db_rows_written": 11
   },
@@ -466,6 +546,10 @@
     22407
    ],
    "model_output_chars": 513,
+   "model_generated_chars": 181,
+   "prefix_pairs": 2,
+   "prefix_breaks": 0,
+   "max_positions_appended": 3,
    "agent_spoken_chars": 209,
    "db_rows_written": 1
   },
@@ -481,6 +565,10 @@
     23233
    ],
    "model_output_chars": 625,
+   "model_generated_chars": 263,
+   "prefix_pairs": 3,
+   "prefix_breaks": 0,
+   "max_positions_appended": 3,
    "agent_spoken_chars": 277,
    "db_rows_written": 2
   },
@@ -508,6 +596,10 @@
     40261
    ],
    "model_output_chars": 3842,
+   "model_generated_chars": 1990,
+   "prefix_pairs": 15,
+   "prefix_breaks": 0,
+   "max_positions_appended": 3,
    "agent_spoken_chars": 1454,
    "db_rows_written": 19
   },
@@ -534,6 +626,10 @@
     34601
    ],
    "model_output_chars": 3019,
+   "model_generated_chars": 1400,
+   "prefix_pairs": 14,
+   "prefix_breaks": 0,
+   "max_positions_appended": 3,
    "agent_spoken_chars": 929,
    "db_rows_written": 11
   },
@@ -553,6 +649,10 @@
     26330
    ],
    "model_output_chars": 1535,
+   "model_generated_chars": 737,
+   "prefix_pairs": 7,
+   "prefix_breaks": 0,
+   "max_positions_appended": 3,
    "agent_spoken_chars": 361,
    "db_rows_written": 3
   },
@@ -573,6 +673,10 @@
     31477
    ],
    "model_output_chars": 1536,
+   "model_generated_chars": 466,
+   "prefix_pairs": 8,
+   "prefix_breaks": 0,
+   "max_positions_appended": 3,
    "agent_spoken_chars": 247,
    "db_rows_written": 1
   },
@@ -591,6 +695,10 @@
     24949
    ],
    "model_output_chars": 1112,
+   "model_generated_chars": 418,
+   "prefix_pairs": 6,
+   "prefix_breaks": 0,
+   "max_positions_appended": 3,
    "agent_spoken_chars": 301,
    "db_rows_written": 1
   },
@@ -616,6 +724,10 @@
     37989
    ],
    "model_output_chars": 2893,
+   "model_generated_chars": 1304,
+   "prefix_pairs": 13,
+   "prefix_breaks": 0,
+   "max_positions_appended": 3,
    "agent_spoken_chars": 873,
    "db_rows_written": 11
   },
@@ -642,6 +754,10 @@
     34916
    ],
    "model_output_chars": 3044,
+   "model_generated_chars": 1425,
+   "prefix_pairs": 14,
+   "prefix_breaks": 0,
+   "max_positions_appended": 3,
    "agent_spoken_chars": 952,
    "db_rows_written": 11
   },
@@ -670,6 +786,10 @@
     37430
    ],
    "model_output_chars": 3388,
+   "model_generated_chars": 1540,
+   "prefix_pairs": 16,
+   "prefix_breaks": 0,
+   "max_positions_appended": 3,
    "agent_spoken_chars": 1025,
    "db_rows_written": 14
   },
@@ -694,6 +814,10 @@
     32227
    ],
    "model_output_chars": 2455,
+   "model_generated_chars": 1091,
+   "prefix_pairs": 12,
+   "prefix_breaks": 0,
+   "max_positions_appended": 3,
    "agent_spoken_chars": 742,
    "db_rows_written": 11
   },
@@ -726,6 +850,10 @@
     44921
    ],
    "model_output_chars": 4384,
+   "model_generated_chars": 2254,
+   "prefix_pairs": 20,
+   "prefix_breaks": 0,
+   "max_positions_appended": 5,
    "agent_spoken_chars": 1724,
    "db_rows_written": 20
   },
@@ -753,6 +881,10 @@
     37931
    ],
    "model_output_chars": 3523,
+   "model_generated_chars": 1743,
+   "prefix_pairs": 15,
+   "prefix_breaks": 0,
+   "max_positions_appended": 5,
    "agent_spoken_chars": 1049,
    "db_rows_written": 11
   }
