@@ -2,9 +2,11 @@
 
 Status: Phase 0 (project foundation), Phase 1 (data foundation), Phase 2 (retailer
 intelligence and recommendation engine, detailed in `business_logic.md`), Phase 3
-(order management engine, detailed in `order_management.md`) and Phase 4 (text
-conversational agent, detailed in `conversation_design.md`) are implemented. Phase 4 has
-been exercised only with a scripted provider (SIMULATED); no live LLM call has been made.
+(order management engine, detailed in `order_management.md`), Phase 4 (text
+conversational agent, detailed in `conversation_design.md`) and Phase 5 (demo API, console
+and turn-based voice, detailed in `voice_architecture.md`) are implemented. The agent and
+the voice path have been exercised only with scripted providers (SIMULATED) and fake
+provider servers; no live Anthropic or Sarvam request has been made.
 Everything marked *design* below is agreed but **not implemented**; it will be built
 only in the phase that is approved for it.
 
@@ -108,8 +110,9 @@ language can be served by a different provider without touching agent logic.
 
 | Capability | Position (from review) | Status in this repo |
 |---|---|---|
-| Saaras v4 STT | Supports Assamese | Not yet tested (no Sarvam credentials) |
-| Bulbul v4 Flash TTS | Does not currently list Assamese | Not yet tested |
+| Saaras v4 STT | Supports Assamese | Adapter implemented (Phase 5) for Hindi, English, Hinglish (translit) and auto-detect; tested against a fake server only (no Sarvam credentials) |
+| Bulbul v3 TTS (default; v4 Flash configurable) | Bulbul does not currently list Assamese | Adapter implemented for hi-IN and en-IN; tested against a fake server only |
+| Voice languages offered | Hindi, English, Hinglish | Others are refused or explained, never silently switched (`voice_architecture.md` §3) |
 | Assamese voice output | Needs a tested alternative TTS, or a human callback | Open |
 | Odia | Endpoint-specific language code must be tested per endpoint | Open |
 
@@ -124,6 +127,12 @@ never confirms an order. Contract: `business_logic.md` section 7.
 The product must never advertise full 10-language voice support until both STT and TTS
 have been tested for each language. Coverage needed: Hindi 30 retailers, Tamil 15,
 Gujarati / Marathi / Telugu 10 each, Assamese / Bengali / Kannada / Malayalam / Odia 5 each.
+
+Phase 5 note: Saaras returns no transcript confidence. The adapter passes the
+auto-detect language probability, or 0.0 for an empty transcript, as
+`transcript_confidence`, and None otherwise. The 0.85 quantity-interpretation threshold
+above is unchanged, and the agent's 0.6 low-confidence guard applies to the transcript
+value (`voice_architecture.md` §4).
 
 ## AD-05 Claude API integration (Phase 4, implemented; not yet run against the live API)
 
@@ -367,3 +376,22 @@ Full description: `conversation_design.md` §2, §4, §6 and §9.
   escalation to a person.
 * **Logs** carry tool names, result codes, timings, request IDs, token counts and error
   codes; never utterances, replies, tokens or credentials (test-enforced).
+
+## AD-12 Demo API and turn-based voice (Phase 5)
+
+* **Turn-based browser voice, not telephony.** One recorded utterance per turn,
+  REST speech-to-text and text-to-speech, and a text fallback at every turn. This was the
+  most reliable way to demonstrate the agent end to end by the deadline. WebRTC,
+  streaming and a dialler were left out deliberately (`voice_architecture.md` §11).
+* **One channel-neutral agent.** Voice and text both call `CallAgent.handle_turn`; the API
+  adds no business logic. A test proves that the API reproduces the scenario runner
+  exactly for every scenario.
+* **Routes hold no SQL.** `CallManager` and the Phase 1-4 services are the only path to
+  the database. All SQLite work runs on one worker thread, and each call has its own lock.
+* **SIMULATED calls use a private database copy** so scripted demos are reproducible.
+  LIVE calls share one database so stock and do-not-call carry across calls.
+* **Providers behind protocols.** `SpeechToText` and `TextToSpeech` are protocols, with
+  Sarvam adapters and labelled scripted stand-ins. Provider failures map to typed errors
+  with `text_fallback`. A TTS failure never fails a turn.
+* **No audio retention.** Uploads are processed in memory and dropped; reply audio is
+  returned once and not stored.

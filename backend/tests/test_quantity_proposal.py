@@ -151,18 +151,22 @@ def test_no_llm_or_paid_api_client_is_used_by_the_backend():
 
     Phase 4 added the conversational agent; its Anthropic client lives in exactly
     one module (app/agent/anthropic_provider.py, imported only when the live
-    provider is chosen). Every other module - all of the data, domain and
-    service layers included - stays free of LLM and HTTP clients.
+    provider is chosen). Phase 5 added the Sarvam speech client, which lives in
+    exactly one module (app/voice/sarvam.py, imported only for LIVE calls). Every
+    other module - all of the data, domain and service layers included - stays
+    free of LLM, speech and HTTP clients.
     """
     app_dir = Path(__file__).resolve().parents[1] / "app"
-    allowed = {app_dir / "agent" / "anthropic_provider.py": {"anthropic"}}
+    allowed = {app_dir / "agent" / "anthropic_provider.py": {"anthropic"},
+               app_dir / "voice" / "sarvam.py": {"httpx"}}
     pattern = re.compile(r"^\s*(?:import|from)\s+(anthropic|openai|httpx\d*|requests|aiohttp|google|boto3)\b",
                          re.M)
     offenders = [f"{p.relative_to(app_dir)}: {name}" for p in sorted(app_dir.rglob("*.py"))
                  for name in pattern.findall(p.read_text()) if name not in allowed.get(p, set())]
     assert offenders == []
     for layer in ("data", "domain", "services"):
-        assert not any("anthropic" in p.read_text() for p in (app_dir / layer).rglob("*.py")), layer
+        for word in ("anthropic", "httpx", "sarvam"):
+            assert not any(word in p.read_text().lower() for p in (app_dir / layer).rglob("*.py")), (layer, word)
 
 
 # -- regardless of confidence: stock is independent, no order is ever confirmed -------------------
