@@ -54,6 +54,18 @@ export function OrderPanel(props: { call: CallState | null }) {
             <dd>{order.inventory_reserved ? "Reserved against the 2026-11-20 snapshot" : "Not reserved"}</dd>
             <dt>Distributor integration</dt>
             <dd>{order.integration_detail}</dd>
+            {order.structured_record && (
+              <>
+                <dt>Outbox event</dt>
+                <dd>
+                  <span className="mono">{order.structured_record.event_id}</span>{" "}
+                  <Badge tone={order.structured_record.delivery_status === "ACKNOWLEDGED" ? "good" : "warn"}>
+                    {order.structured_record.delivery_status}
+                  </Badge>{" "}
+                  {order.structured_record.delivery_detail}
+                </dd>
+              </>
+            )}
             {pending && (
               <>
                 <dt>Read-back</dt>
@@ -64,6 +76,12 @@ export function OrderPanel(props: { call: CallState | null }) {
               </>
             )}
           </dl>
+          {order.structured_record && (
+            <details className="record">
+              <summary>Structured order record sent to the distributor OMS (JSON, SHA-256 {order.structured_record.payload_sha256.slice(0, 12)}…)</summary>
+              <pre className="mono">{JSON.stringify(order.structured_record.payload, null, 2)}</pre>
+            </details>
+          )}
           {props.call && props.call.orders.length > 1 && (
             <p className="muted small">{props.call.orders.length - 1} earlier order(s) in this call are not shown.</p>
           )}

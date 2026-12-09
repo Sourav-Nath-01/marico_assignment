@@ -195,6 +195,9 @@ tfoot td { border-bottom: none; background: #f7f9fb; font-weight: 600; }
 
 /* layout fixes */
 .order-head .mono { white-space: nowrap; }
+.record { margin-top: 8px; font-size: 12.5px; }
+.record summary { cursor: pointer; color: var(--muted, #555); }
+.record pre { max-height: 220px; overflow: auto; margin: 6px 0 0; padding: 8px; background: rgba(127, 127, 127, 0.08); border-radius: 6px; white-space: pre; }
 .card-head { flex-wrap: wrap; }
 .tabs { flex-wrap: nowrap; }
 .tabs button { white-space: nowrap; }

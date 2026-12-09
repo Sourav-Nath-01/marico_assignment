@@ -26,6 +26,7 @@ Rules
 
 from __future__ import annotations
 
+import json
 import secrets
 import sqlite3
 from collections.abc import Callable, Iterator
@@ -61,6 +62,7 @@ from app.domain.orders import (
     OrderLineView,
     OrderStatus,
     OrderView,
+    OutboxEventView,
     PriceRefresh,
     ReadbackLine,
     ReadbackResult,
@@ -321,6 +323,19 @@ class OrderService:
     def get_order(self, order_id: str) -> OrderView:
         with self._read():
             return self._view(order_id)
+
+    def get_outbox_event(self, order_id: str) -> OutboxEventView | None:
+        """The ORDER_CONFIRMED outbox event of ``order_id`` (the structured record for the OMS), or None."""
+        with self._read():
+            self._order_row(order_id)
+            row = self._conn.execute(
+                "SELECT event_id, event_type, status, attempts, payload_json, payload_sha256 FROM oms_outbox "
+                "WHERE order_id = ? AND event_type = 'ORDER_CONFIRMED'", (order_id,)).fetchone()
+        if row is None:
+            return None
+        return OutboxEventView(event_id=row["event_id"], event_type=row["event_type"], delivery_status=row["status"],
+                               attempts=row["attempts"], payload_sha256=row["payload_sha256"],
+                               payload=json.loads(row["payload_json"]))
 
     def stock_for_order(self, order_id: str, sku_id: str) -> ReservableStock:
         """Units of ``sku_id`` available to reserve at the order's (mapped) distributor. Provisional."""

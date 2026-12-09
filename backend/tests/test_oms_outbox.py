@@ -147,3 +147,18 @@ def test_concurrent_consumers_record_one_acknowledgement(service, order_conn, sc
 def test_consumer_rejects_bad_limits(order_conn):
     with pytest.raises(ValueError):
         process_outbox(order_conn, MockDistributorOms(), max_attempts=0)
+
+
+def test_outbox_event_view_is_the_stored_record_and_tracks_delivery(service, order_conn):
+    draft = draft_with(service, "R039", {"P001": 1})
+    assert service.get_outbox_event(draft) is None                             # nothing before confirmation
+    order = confirm_new_order(service, "R039", {"P001": 10}).order
+    event = service.get_outbox_event(order.order_id)
+    row = _outbox(order_conn, order.order_id)
+    assert (event.event_id, event.event_type, event.delivery_status, event.attempts) == (
+        row["event_id"], "ORDER_CONFIRMED", "PENDING", 0)
+    assert event.payload == json.loads(row["payload_json"]) and event.payload_sha256 == row["payload_sha256"]
+    process_outbox(order_conn, MockDistributorOms())
+    delivered = service.get_outbox_event(order.order_id)
+    assert (delivered.delivery_status, delivered.attempts) == ("ACKNOWLEDGED", 1)
+    assert delivered.payload == event.payload                                  # delivery never edits the record

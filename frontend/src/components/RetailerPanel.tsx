@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import type { DemoScenario, Retailer } from "../api";
+import { callingWindowStatus } from "../callingWindow";
 import { Badge, Card, Empty } from "./ui";
 
 interface Props {
@@ -96,7 +97,9 @@ export function RetailerPanel(props: Props) {
               {r.outlet_type} · {r.segment}
             </dd>
             <dt>Calling window</dt>
-            <dd>{r.calling_window ?? "—"}</dd>
+            <dd>
+              <CallingWindow window={r.calling_window} />
+            </dd>
             <dt>Do not call</dt>
             <dd>
               {r.do_not_call ? (
@@ -129,6 +132,25 @@ export function RetailerPanel(props: Props) {
           </div>
         )}
       </Card>
+    </>
+  );
+}
+
+/** The usual window, and whether it is open now (IST). Informational: the demo does not gate calls on it. */
+function CallingWindow(props: { window: string | null }) {
+  const status = callingWindowStatus(props.window, new Date());
+  if (!props.window) return <>—</>;
+  if (!status) return <>{props.window}</>;
+  return (
+    <>
+      {props.window} IST{" "}
+      <Badge tone={status.inside ? "good" : "warn"}>{status.inside ? "open now" : "closed now"} ({status.nowIst} IST)</Badge>
+      {!status.inside && (
+        <div className="muted small">
+          Demo calls are not gated by the calling window; a production scheduler would dial only inside it. Do-not-call is
+          always enforced.
+        </div>
+      )}
     </>
   );
 }

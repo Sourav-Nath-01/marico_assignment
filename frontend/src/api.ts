@@ -130,6 +130,18 @@ export interface Order {
   confirmed_at: string | null;
   total_value_inr: number;
   lines: OrderLine[];
+  /** The ORDER_CONFIRMED outbox event (null before confirmation). Only "ACKNOWLEDGED" means the mock OMS received it. */
+  structured_record: StructuredOrderRecord | null;
+}
+
+export interface StructuredOrderRecord {
+  event_id: string;
+  event_type: string;
+  delivery_status: "PENDING" | "FAILED" | "ACKNOWLEDGED";
+  delivery_detail: string;
+  attempts: number;
+  payload_sha256: string;
+  payload: Record<string, unknown>;
 }
 
 export interface ToolCall {

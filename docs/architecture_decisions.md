@@ -384,8 +384,9 @@ Full description: `conversation_design.md` §2, §4, §6 and §9.
   most reliable way to demonstrate the agent end to end by the deadline. WebRTC,
   streaming and a dialler were left out deliberately (`voice_architecture.md` §11).
 * **One channel-neutral agent.** Voice and text both call `CallAgent.handle_turn`; the API
-  adds no business logic. A test proves that the API reproduces the scenario runner
-  exactly for every scenario.
+  adds no business logic. A test checks, for every scenario, that the API reproduces the
+  scenario runner's replies, final state, outcome and order, identical apart from the
+  generated order IDs.
 * **Routes hold no SQL.** `CallManager` and the Phase 1-4 services are the only path to
   the database. All SQLite work runs on one worker thread, and each call has its own lock.
 * **SIMULATED calls use a private database copy** so scripted demos are reproducible.

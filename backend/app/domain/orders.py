@@ -28,7 +28,7 @@ import hashlib
 import json
 from datetime import date, datetime, timezone
 from enum import StrEnum
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import Field, SecretStr, StrictInt, StrictStr, computed_field, model_validator
 
@@ -266,6 +266,21 @@ class OrderView(FrozenModel):
     @property
     def pricing_note(self) -> str:
         return PRICING_NOTE
+
+
+class OutboxEventView(FrozenModel):
+    """A confirmed order's ORDER_CONFIRMED outbox event: its structured record for the distributor OMS.
+
+    ``delivery_status`` is the outbox's own status. Only ``ACKNOWLEDGED`` means the (mock) OMS
+    received the order; a confirmed order whose event is ``PENDING`` has not been delivered.
+    """
+
+    event_id: str
+    event_type: Literal["ORDER_CONFIRMED"]
+    delivery_status: Literal["PENDING", "FAILED", "ACKNOWLEDGED"]
+    attempts: int = Field(ge=0)
+    payload_sha256: str
+    payload: dict[str, Any]
 
 
 class LineIssue(FrozenModel):

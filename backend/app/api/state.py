@@ -113,7 +113,23 @@ _INTEGRATION = {
 }
 
 
-def _order(view: Any) -> dict[str, Any]:
+_DELIVERY = {
+    "PENDING": "Written to the outbox in the confirmation transaction; not yet sent. Confirmed is not delivered.",
+    "FAILED": "The last delivery attempt failed; it will be retried. The order stays confirmed.",
+    "ACKNOWLEDGED": "Acknowledged by the mock OMS (no real distributor system is connected).",
+}
+
+
+def _structured_record(event: Any) -> dict[str, Any] | None:
+    """The confirmed order's outbox event, exactly as stored (None before confirmation)."""
+    if event is None:
+        return None
+    return {"event_id": event.event_id, "event_type": event.event_type, "delivery_status": event.delivery_status,
+            "delivery_detail": _DELIVERY.get(event.delivery_status, event.delivery_status),
+            "attempts": event.attempts, "payload_sha256": event.payload_sha256, "payload": event.payload}
+
+
+def _order(view: Any, event: Any = None) -> dict[str, Any]:
     status = view.order_status.value
     integration = view.integration_status.value
     return {
@@ -126,6 +142,7 @@ def _order(view: Any) -> dict[str, Any]:
                    "selling_unit": line.selling_unit, "quantity_units": line.quantity_units,
                    "unit_billing_price_inr": line.unit_billing_price_inr, "line_total_inr": line.line_total_inr}
                   for line in view.lines],
+        "structured_record": _structured_record(event),
     }
 
 
@@ -137,8 +154,8 @@ def build_state(handle: CallHandle) -> dict[str, Any]:
     summary = agent.records.call_summary(handle.call_id) if agent is not None and handle.call_id else None
     details = (agent.records.record_details(handle.call_id) if agent is not None and handle.call_id
                else {})
-    orders = [_order(agent.orders.get_order(order_id)) for order_id in (session.order_ids if session else [])] \
-        if agent is not None else []
+    orders = [_order(agent.orders.get_order(order_id), agent.orders.get_outbox_event(order_id))
+              for order_id in (session.order_ids if session else [])] if agent is not None else []
     events = tool_events(session.messages) if session else []
     pending = session.pending_confirmation if session else None
     blocked = bool(start and start.blocked)

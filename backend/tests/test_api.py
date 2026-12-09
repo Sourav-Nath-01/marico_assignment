@@ -34,6 +34,7 @@ from app.agent.scripted_provider import ScriptedProvider
 from app.api.app import create_app
 from app.api.calls import ApiSettings, CallHandle, CallManager, percentile
 from app.api.demos import ALL_SCENARIOS_BY_ID
+from app.domain.orders import canonical_json, sha256_hex
 from app.voice.sarvam import SarvamClient, SarvamSpeechToText, SarvamTextToSpeech
 from app.voice.settings import VoiceSettings
 
@@ -191,8 +192,8 @@ def test_demo_catalogue_and_voice_languages(sim):
     demos = ok(sim.client.get("/api/demo/scenarios"))
     assert [(d["number"], d["scenario_id"]) for d in demos["featured"]] == [
         (1, "D01"), (2, "D02"), (3, "CS05"), (4, "CS12"), (5, "T08"), (6, "CS03"), (7, "CS04"), (8, "CS06"),
-        (9, "CS02"), (10, "T05")]
-    assert demos["featured"][-1]["retailer_id"] == "R001"
+        (9, "CS02"), (10, "T05"), (11, "T06"), (12, "T11"), (13, "D03")]
+    assert demos["featured"][9]["retailer_id"] == "R001"
     languages = ok(sim.client.get("/api/voice/languages"))
     assert languages["speech_recognition"] == ["Hindi", "English", "Hinglish", "Auto"]
     assert [v["language"] for v in languages["voice"]] == ["Hindi", "English", "Hinglish"]
@@ -416,6 +417,26 @@ def test_read_back_then_explicit_confirmation_and_the_token_never_leaves_the_bac
     seen.append(sim.client.get(f"/api/calls/{call_id}/state").text)
     assert token and all(token not in text for text in seen)
 
+
+
+def test_confirmed_order_carries_its_structured_record_and_is_not_shown_as_delivered(sim):
+    call_id = ok(sim.start("R063", "T11"))["call_id"]
+    for body in sim.play(call_id, "tvtvtv"):
+        order = body["state"]["current_order"]
+        if order is not None and order["status"] != "CONFIRMED":
+            assert order["structured_record"] is None                 # nothing is queued before confirmation
+    order = sim.state(call_id)["current_order"]                       # final state, after the call ended
+    record = order["structured_record"]
+    assert (order["status"], order["integration_status"]) == ("CONFIRMED", "PENDING_SUBMISSION")
+    assert (record["event_type"], record["delivery_status"], record["attempts"]) == ("ORDER_CONFIRMED", "PENDING", 0)
+    assert "not delivered" in record["delivery_detail"]
+    payload = record["payload"]
+    assert (payload["order_id"], payload["retailer_id"], payload["distributor_id"]) == (
+        order["order_id"], "R063", order["distributor_id"])
+    assert [(x["sku_id"], x["quantity_units"], x["line_total_inr"]) for x in payload["lines"]] == [
+        ("P001", 12, 2112), ("P010", 5, 1400)]
+    assert payload["total_value_inr"] == order["total_value_inr"] == 3512
+    assert record["payload_sha256"] == sha256_hex(canonical_json(payload))
 
 # --------------------------------------------------------------------------- failures and text fallback
 

@@ -38,7 +38,7 @@ Text turns (`POST /turn/text`) skip the first two steps. Both channels call the 
 guards are shared. A call can switch between voice and text at any turn.
 `tests/test_api_demos.py` replays every scenario through the API, by text, by voice and
 mixed. It checks that the replies, the final state, the outcome and the order are
-identical to the Phase 4 scenario runner's.
+identical to the Phase 4 scenario runner's, apart from the generated order IDs.
 
 | Layer | Files | Responsibility |
 |---|---|---|

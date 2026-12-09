@@ -1,7 +1,7 @@
 """Every scenario through the API gives the same result as the Phase 4 scenario runner.
 
-All 30 scenarios (the 19 workbook Call_Scenarios, the Phase 4 test cases and the two
-Phase 5 demos) are played through ``POST /turn/text``. The ten featured demos are played
+All 31 scenarios (the 19 workbook Call_Scenarios, the Phase 4 test cases, the two Phase 5
+demos and the Phase 6 callback demo) are played through ``POST /turn/text``. The featured demos are played
 again with voice turns (scripted speech-to-text) alternating with text turns, and again
 fully by voice. The API must reproduce the runner's replies, final state, outcome and
 order exactly: the API adds a channel, not behaviour.
@@ -9,6 +9,7 @@ order exactly: the API adds a channel, not behaviour.
 
 from __future__ import annotations
 
+import dataclasses
 import re
 
 import pytest
@@ -16,9 +17,17 @@ from fastapi.testclient import TestClient
 from voice_helpers import tone
 
 from app.agent.scenarios import SIMULATED, evaluate, run_scenario
+from app.agent.scripted_provider import say
 from app.api.app import create_app
 from app.api.calls import CallManager
-from app.api.demos import ALL_SCENARIOS, ALL_SCENARIOS_BY_ID, DEMOS, DEMOS_BY_SCENARIO, PHASE5_SCENARIOS
+from app.api.demos import (
+    ALL_SCENARIOS,
+    ALL_SCENARIOS_BY_ID,
+    DEMOS,
+    DEMOS_BY_SCENARIO,
+    PHASE5_SCENARIOS,
+    PHASE6_SCENARIOS,
+)
 from app.data.repository import connect, list_call_scenarios
 
 PLAYS = [(s.scenario_id, "text") for s in ALL_SCENARIOS] + \
@@ -111,9 +120,29 @@ def test_every_workbook_call_scenario_is_playable(conn):
     assert workbook <= set(ALL_SCENARIOS_BY_ID)
 
 
-def test_the_ten_demos():
-    assert [d.number for d in DEMOS] == list(range(1, 11))
+def test_the_featured_demos():
+    assert [d.number for d in DEMOS] == list(range(1, 14))
     assert {s.scenario_id for s in PHASE5_SCENARIOS} == {"D01", "D02"}
+    assert {s.scenario_id for s in PHASE6_SCENARIOS} == {"D03"}
+    assert {"T06", "T11", "D03"} <= set(DEMOS_BY_SCENARIO)          # recommendation, cross-sell, callback
     assert DEMOS_BY_SCENARIO["T05"].number == 10 and ALL_SCENARIOS_BY_ID["T05"].retailer_id == "R001"
     for demo in DEMOS:
         assert demo.scenario.scenario_id == demo.scenario_id and demo.highlights
+
+
+@pytest.mark.parametrize("scenario_id, real, invented", [("D01", "14 पीस", "15 पीस"), ("D02", "14 pieces", "15 pieces")])
+def test_the_personalised_line_is_checked_against_the_real_history(scratch_db, scratch_settings, scenario_id,
+                                                                   real, invented):
+    scenario = ALL_SCENARIOS_BY_ID[scenario_id]
+    personalised = scenario.turns[1]
+    *tools, line = personalised.model
+    assert real in line.content[0]["text"]
+    broken = dataclasses.replace(personalised, model=(*tools, say(line.content[0]["text"].replace(real, invented))))
+    mutated = dataclasses.replace(scenario, turns=(scenario.turns[0], broken, *scenario.turns[2:]))
+    database = connect(scratch_db)
+    try:
+        result = evaluate(run_scenario(mutated, database, scratch_settings))
+    finally:
+        database.close()
+    assert [c.description for c in result.checks if c.passed is False] == [
+        c.description for c in result.checks if "personalised line" in c.description]

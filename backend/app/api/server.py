@@ -11,13 +11,37 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+from pathlib import Path
 
 import uvicorn
 
 from app.agent.settings import credential_source
 from app.api.app import FRONTEND_DIST, create_app
 from app.api.calls import ApiSettings
+from app.config import get_settings
+from app.data.loader import operational_schema_problem
+from app.data.repository import connect
 from app.voice.settings import sarvam_key_present
+
+
+def database_problem(path: Path) -> str | None:
+    """Why the API cannot run on ``path``, or None. Checked before the server starts.
+
+    Without it a missing or outdated database only surfaced as a traceback from the
+    server's startup hook. Nothing is created or changed here.
+    """
+    if not path.is_file():
+        return (f"database {path} not found. Create it first, from backend/: "
+                f"../.venv/bin/python -m app.data.loader")
+    conn = connect(path)
+    try:
+        problem = operational_schema_problem(conn)
+    finally:
+        conn.close()
+    if problem is not None:
+        return (f"database {path}: {problem}. Check it with ../.venv/bin/python -m app.data.migrate --check "
+                f"(README: Commands)")
+    return None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -26,6 +50,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--host", default=api.host)
     parser.add_argument("--port", type=int, default=api.port)
     args = parser.parse_args(argv)
+    problem = database_problem(Path(get_settings().database_path))
+    if problem is not None:
+        print(f"Cannot start the demo API: {problem}", file=sys.stderr)
+        return 2
     sys.stdout.reconfigure(line_buffering=True)          # status lines appear before uvicorn's log
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     print(f"Marico demo API on http://{args.host}:{args.port}  (turn-based voice; not telephony)")
