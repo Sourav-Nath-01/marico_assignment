@@ -187,8 +187,8 @@ cannot confirm an order. None of this has been observed with a live model. Voice
 for these languages is **not claimed**.
 
 **Known limitations.**
-* LIVE mode has not been run against the real providers. Its browser path has been run
-  against local fakes only.
+* LIVE mode has been run against the real providers on six calls only
+  (`docs/voice_architecture.md` §9c); nothing is measured at volume.
 * Sarvam returns no transcript confidence, so the low-confidence guard works only under
   *Auto* detection (language probability) or for empty transcripts. In all other cases
   the domain checks (SKU resolution, quantity, stock, read-back and confirmation) are

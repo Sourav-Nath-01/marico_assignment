@@ -134,10 +134,10 @@ Phase 4 test cases) are under **More scripted scenarios** in panel A.
 
 ## 5. LIVE mode (paid, optional)
 
-LIVE mode uses the Anthropic API for the model and Sarvam for speech. **It has not been run
-against the real providers on the build machine; no credentials were available.** Its code
-path has been run in a browser against local fakes (below), which checks the wiring but not
-recognition or voice.
+LIVE mode uses the Anthropic API for the model and Sarvam for speech. It was run with real
+credentials on 2026-12-10: six calls with a real microphone, three confirmed orders
+(`voice_architecture.md` §9c). Its code path can also be run in a browser against local
+fakes (below), which checks the wiring without paid requests.
 
 ```bash
 ant auth login                       # or: export ANTHROPIC_API_KEY=...  (Claude Console)

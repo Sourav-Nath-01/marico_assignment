@@ -111,8 +111,8 @@ language can be served by a different provider without touching agent logic.
 
 | Capability | Position (from review) | Status in this repo |
 |---|---|---|
-| Saaras v4 STT | Supports Assamese | Adapter implemented (Phase 5) for Hindi, English, Hinglish (translit) and auto-detect; tested against a fake server only (no Sarvam credentials) |
-| Bulbul v3 TTS (default; v4 Flash configurable) | Bulbul does not currently list Assamese | Adapter implemented for hi-IN and en-IN; tested against a fake server only |
+| Saaras v4 STT | Supports Assamese | Adapter implemented (Phase 5) for Hindi, English, Hinglish (translit) and auto-detect; tested against a fake server, and run live on 35 turns on 2026-12-10 (`voice_architecture.md` §9c) |
+| Bulbul v3 TTS (default; v4 Flash configurable) | Bulbul does not currently list Assamese | Adapter implemented for hi-IN and en-IN; tested against a fake server, and run live (41 syntheses) on 2026-12-10 |
 | Voice languages offered | Hindi, English, Hinglish | Others are refused or explained, never silently switched (`voice_architecture.md` §3) |
 | Assamese voice output | Needs a tested alternative TTS, or a human callback | Open |
 | Odia | Endpoint-specific language code must be tested per endpoint | Open |

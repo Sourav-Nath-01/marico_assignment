@@ -348,9 +348,8 @@ The agent, tools, engines and call records would not change. Only the channel in
 
 ## 12. Known limitations
 
-* LIVE mode has not been run against the real Anthropic or Sarvam APIs. The request and
-  response shapes follow the providers' documentation (read 2026-12-08) and the installed
-  SDK. They have been tested only against fakes, including one browser run (section 9a).
+* LIVE mode has been run against the real Anthropic and Sarvam APIs on six calls only
+  (section 9c). Accuracy, voice quality, latency and cost at volume are not measured.
 * Saaras gives no transcript confidence. With a fixed language the low-confidence guard
   cannot trigger, and the domain checks are the guard.
 * Hinglish replies are voiced with the Hindi voice. Pronunciation of romanised Hindi has

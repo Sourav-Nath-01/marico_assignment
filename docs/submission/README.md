@@ -18,6 +18,15 @@ This index maps each deliverable in the challenge brief (§5, A–E) to where it
 | **D** | Business impact assessment | [`D_business_impact.md`](D_business_impact.md): §1 inputs, verified prices and model IDs; §2 the three scenarios; §3 reach and engagement; §4 orders, order value, incremental revenue and assortment penetration; §5 tokens and cost per call and per order, including the Opus bill at 5 lakh calls a day; §6 cost-optimisation strategy; §7 productivity and manual effort; §8 net contribution and break-even; §9 operational efficiency; §10 sensitivities. Every figure is recomputed by [`calculations/estimates.py`](calculations/estimates.py) |
 | **E** | Future roadmap | [`E_production_roadmap.md`](E_production_roadmap.md): stages E1–E7, each with objective, work, prerequisites, exit criteria, risks and rollback; work that runs through every stage; current limitations. [`E_ai_ml_strategy.md`](E_ai_ml_strategy.md): LightGBM ranking, demand forecasting, contextual bandits, fine-tuning, RAG and multi-agent design, all proposed, none built |
 
+## Presentations
+
+| Requested | File |
+|---|---|
+| Solution presentation, at most 5 slides: architecture, technology stack and key integrations | [`presentation/Marico_GT_AI_Agent_Solution_Presentation.pdf`](presentation/Marico_GT_AI_Agent_Solution_Presentation.pdf) (5 slides; editable [`.pptx`](presentation/Marico_GT_AI_Agent_Solution_Presentation.pptx)) |
+| Scalability approach, 2–3 slides: from a pilot to 5 lakh retailers across geographies and languages | [`presentation/Marico_GT_AI_Agent_Scalability_Approach.pdf`](presentation/Marico_GT_AI_Agent_Scalability_Approach.pdf) (3 slides; editable [`.pptx`](presentation/Marico_GT_AI_Agent_Scalability_Approach.pptx)) |
+
+Every figure on the slides comes from this folder (B §2, D §5, E) or the live run in `../voice_architecture.md` §9c. Speaker notes are in the `.pptx` files.
+
 ## Deliverable C: How the agent decides
 
 | Question | Answer in one line | Detail |
