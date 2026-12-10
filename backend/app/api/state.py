@@ -227,9 +227,10 @@ def build_state(handle: CallHandle) -> dict[str, Any]:
 
 
 def _providers(handle: CallHandle) -> list[dict[str, Any]]:
-    simulated = handle.mode == "SIMULATED"
-    label = "SIMULATED" if simulated else "LIVE"
     llm = handle.llm
+    # the provider's own declaration, not the call mode: what actually answers is what is shown
+    simulated = llm.simulated if llm is not None else handle.mode == "SIMULATED"
+    label = "SIMULATED" if simulated else "LIVE"
     out = [{"role": "llm", "label": label, "provider": llm.name if llm else None, "model": llm.model if llm else None,
             "detail": "scripted model responses from the demo script" if simulated
             else "Anthropic Messages API (paid)"}]

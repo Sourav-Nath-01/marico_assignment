@@ -13,7 +13,7 @@
 
 **Not done:**
 
-* No live Anthropic or Sarvam request has been made.
+* Live Anthropic and Sarvam requests have been made on six test calls only (2026-12-10, `../voice_architecture.md` §9c). Nothing has been measured at volume.
 * There is no telephony, scheduler, real OMS or production database.
 * No machine-learning model exists. The ML work in stages E4–E6 is specified in `E_ai_ml_strategy.md`, which is part of this deliverable.
 
@@ -265,7 +265,7 @@
 
 | Limitation (today) | Impact | Resolved in |
 |---|---|---|
-| No live model or speech request has been made | Real behaviour, latency, accuracy and cost are unknown | E1 |
+| Live mode run on six test calls only | Behaviour, latency and cost are seen on a handful of calls; accuracy and cost at volume are unknown | E1 |
 | SIMULATED speech-to-text returns the script's next line; it does not listen | The browser demo proves the audio path and the agent logic, not recognition | E1 (live Sarvam), E3 |
 | SIMULATED text-to-speech plays a chime, not a voice | Voice quality is unverified, Hinglish pronunciation included | E1, E3 |
 | Turn-based browser voice, not telephony | No phone calls, no barge-in, no streaming | E3 |

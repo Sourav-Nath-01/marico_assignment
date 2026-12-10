@@ -87,18 +87,44 @@ or try again.
 | 12 | Cross-sell accepted | T11 | R063 Mahalaxmi Mart | After Parachute 500 ml × 12, *Tools* shows `evaluate_cross_sell` → `OPPORTUNITY` (other Saffola SKUs in history, no Saffola Oats, Oats in stock). Both packs are offered; the retailer picks 1 kg × 5 | Order confirmed: P001 × 12 + P010 × 5, ₹3,512 |
 | 13 | Declines today, agrees to a callback | D03 | R039 | The recommendation is declined (`DECLINE_RECORDED`) and nothing is ordered. The callback is recorded only when the retailer agrees ("kal dopahar 1 baje"). *Exceptions* shows their words, earliest 13:00 and `PENDING_HUMAN_SCHEDULING`. 13:00 is inside R039's 12:00-14:00 window (panel A), and the agent says so; a time outside the window would carry a note. No exact time is promised | Call ended, outcome *Callback requested*; no order |
 
-Demos 1-10 were run through the console in Chrome with a fake microphone
-(`frontend/scripts/e2e.mjs`, results in `docs/screenshots/e2e_result.json`). Voice turns
-were recorded and uploaded as WAV, and each simulated reply was played as the chime (no
-synthesised voice). Screenshots are in `docs/screenshots/`. Demos 11-13 were added in
-Phase 6 and have not been through a browser run; they are API-tested. The Phase 6 console
-changes (the structured order record, the calling-window badge, and the history line in
-D01 and D02) also post-date that run, so the screenshots do not show them. They are
-covered by backend tests, frontend unit tests and the type-checked build.
+All 13 demos were run through the current console in Chrome with a fake microphone on
+2026-12-09 (`frontend/scripts/e2e.mjs`, results in `docs/screenshots/e2e_result.json`).
+Each demo reached the expected result in the table, with no console errors. In that run:
+* ten voice turns were recorded and uploaded as WAV;
+* the scripted transcriber returned each demo's next line, labelled *simulated STT · demo
+  script line (not recognised)*;
+* every reply played as the chime, labelled *simulated chime — not speech*.
+
+**Screenshots** (`docs/screenshots/`, all SIMULATED mode; no LIVE provider was used for any of them):
+
+| File | Shows |
+|---|---|
+| `00_dashboard.png` | Main dashboard: demo list, retailer R039, call controls, empty panels, *SIMULATED providers* and *Live mode off* |
+| `01_hindi_readback.png` | Demo 1: Hindi read-back waiting for explicit confirmation |
+| `02_hindi_confirmed.png` | Demo 1: normal confirmed order (P001 × 20, ₹3,520), stock reserved |
+| `03_hindi_context.png` | Demo 1: *Context* tab with R039's purchase history |
+| `16_order_record_json.png` | Demo 1: the structured order record (JSON, SHA-256) with outbox status *PENDING*, not delivered |
+| `04_english_readback.png` | Demo 2: English read-back |
+| `05_ambiguous_sku.png` | Demo 4: ambiguous "Parachute small bottle": one question, nothing added |
+| `06_saffola_gold_ambiguity.png` | Demo 5: Saffola Gold 10 litres: pack and packaging asked |
+| `07_out_of_stock.png` | Demo 6: out-of-stock SKU refused, in-stock alternative offered |
+| `08_quantity_correction.png` | Demo 7: quantity corrected after the read-back; fresh read-back |
+| `09_complaint.png` | Demo 8: complaint recorded with HIGH escalation |
+| `10_callback.png` | Demo 9: busy retailer, callback queued for a person |
+| `11_language_switch.png` | Demo 3: Hindi → English switch with the cart kept |
+| `12_dnc_blocked.png` | Demo 10: R001 blocked before any speech or model request |
+| `13_recommendation.png` | Demo 11: *Recs* tab (Saffola Oats 1 kg × 7 first) and the agent offering it |
+| `14_cross_sell.png` | Demo 12: Saffola Oats cross-sell accepted; two-line read-back (₹3,512) |
+| `15_callback_declines_today.png` | Demo 13: no order today; callback recorded in the retailer's words, earliest 13:00, pending human scheduling |
+
+Screenshots from the LIVE-path run against fake providers (`e2e_live_fake.mjs`) are
+deliberately **not** kept here (section 5).
 
 To repeat the browser run, Chrome or Chromium is required:
 `CHROME_PATH=/path/to/chrome npm run e2e` from `frontend/`, with the API running. If
-`CHROME_PATH` is not set, the script tries `/usr/bin/google-chrome`.
+`CHROME_PATH` is not set, the script tries `/usr/bin/google-chrome`. Point it at the API's
+own console with `CONSOLE_URL=http://127.0.0.1:8000` after `npm run build`. Set
+`E2E_SCREENSHOT_DIR` to write elsewhere instead of replacing these screenshots.
 `backend/tests/test_api_demos.py` plays every demo (1-13) by text, fully by voice and
 mixed. It checks that the replies, final state, outcome and order match the Phase 4
 scenario runner's, apart from the generated order IDs.
@@ -109,16 +135,25 @@ Phase 4 test cases) are under **More scripted scenarios** in panel A.
 ## 5. LIVE mode (paid, optional)
 
 LIVE mode uses the Anthropic API for the model and Sarvam for speech. **It has not been run
-on the build machine; no credentials were available.**
+against the real providers on the build machine; no credentials were available.** Its code
+path has been run in a browser against local fakes (below), which checks the wiring but not
+recognition or voice.
 
 ```bash
 ant auth login                       # or: export ANTHROPIC_API_KEY=...  (Claude Console)
 export SARVAM_API_KEY=...            # from the Sarvam dashboard; never commit it
 export MARICO_LIVE_MODE=1
-cd backend && ../.venv/bin/python -m app.api.server
+cd backend && ../.venv/bin/python -m app.settings     # check the configuration first
+../.venv/bin/python -m app.api.server
 ```
 
-The server prints whether each credential is present, never its value. In the console:
+`python -m app.settings` lists every setting and any invalid value, and says whether each
+credential is present. The server refuses to start with an invalid value. Every tunable is
+listed, empty, in `.env.example`, with its default. Neither command prints a key.
+
+If LIVE is enabled but no Anthropic credential can be found, the console shows *Live LLM
+not configured*. Starting a LIVE call then returns `LLM_NOT_CONFIGURED` and nothing is sent
+anywhere. SIMULATED calls still work. In the console:
 
 1. Switch the mode to **LIVE** and select any contactable retailer. Scripts are not used.
 2. Start the call and speak or type freely.
@@ -128,12 +163,36 @@ Without `SARVAM_API_KEY`, LIVE calls are text-only. Do-not-call requests and con
 orders persist across LIVE calls in a temporary copy of the database. To write to
 `backend/var/marico.db`, set `MARICO_API_PERSIST=1`.
 
+To confirm that LIVE voice really works, follow the checklist in
+[voice_architecture.md, section 9b](voice_architecture.md#9b-verifying-live-voice-with-real-credentials).
+It can be called working only after your own speech is recognised and a spoken reply is
+heard.
+
+**LIVE code path against fakes (no credentials, nothing paid).** This starts three
+processes, all from the repository root. The fake keys are in
+`backend/tests/voice_helpers.py`.
+
+```bash
+cd backend && ../.venv/bin/python tests/fake_provider_server.py --port 8765 --scenario D01
+cd backend && MARICO_LIVE_MODE=1 MARICO_API_PORT=8001 \
+  SARVAM_BASE_URL=http://127.0.0.1:8765 ANTHROPIC_BASE_URL=http://127.0.0.1:8765 \
+  SARVAM_API_KEY=<fake Sarvam key> ANTHROPIC_API_KEY=<fake Anthropic key> \
+  ../.venv/bin/python -m app.api.server
+cd frontend && npm run build && node scripts/e2e_live_fake.mjs
+```
+
+The console will show LIVE badges, because the API really is in LIVE mode and the
+adapters are real. The "recognised" text is only the demo script's next line, and the
+"speech" is a tone. Do not use screenshots from this run as evidence of live voice.
+
 ## 6. Troubleshooting
 
 | Symptom | Cause / fix |
 |---|---|
 | "Speak" is disabled | No call in progress, a turn is running, or LIVE without a Sarvam key (use text) |
-| `MICROPHONE` error | Permission denied, or the page is not on localhost/HTTPS |
+| `MICROPHONE` error | The message names the cause: permission denied, no microphone, microphone in use, or the page is not on localhost/HTTPS |
+| `LLM_NOT_CONFIGURED` | LIVE without an Anthropic credential (or an unreadable `ant` profile); set `ANTHROPIC_API_KEY` or run `ant auth login`, then restart the API, or use SIMULATED |
+| Server exits with "configuration problems" | A `MARICO_*`/`SARVAM_*` value is invalid; the message names each variable; `python -m app.settings` lists them all |
 | `SCRIPT_MISMATCH` | SIMULATED text must be the scripted line; use **Send as text**, or LIVE mode |
 | `TOO_MANY_CALLS` | End a call (8 can be active) |
 | Console shows "Failed to fetch" | The API is not running on 127.0.0.1:8000 |

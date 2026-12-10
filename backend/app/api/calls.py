@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import base64
 import logging
-import os
 import re
 import shutil
 import sqlite3
@@ -35,12 +34,14 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 from app.agent.conversation_state import TERMINAL_STATES
+from app.agent.anthropic_provider import anthropic_credential_resolvable
 from app.agent.orchestrator import AgentStartupError, CallAgent, CallStart, TurnResult, require_operational_schema
 from app.agent.provider import LLMProvider, ProviderRequest, ProviderResponse
 from app.agent.scenarios import Scenario
 from app.agent.scripted_provider import ScriptedProvider
 from app.agent.settings import AgentSettings, credential_source
 from app.api.demos import ALL_SCENARIOS_BY_ID
+from app.api.settings import ApiSettings
 from app.api.state import build_state
 from app.config import Settings
 from app.data.repository import connect, get_preferences, get_retailer, list_retailers
@@ -83,35 +84,18 @@ class ApiError(Exception):
                           "text_fallback": self.text_fallback, "details": self.details}}
 
 
-@dataclass(frozen=True)
-class ApiSettings:
-    host: str = "127.0.0.1"
-    port: int = 8000
-    cors_origins: tuple[str, ...] = ("http://localhost:5173", "http://127.0.0.1:5173")
-    live_enabled: bool = False          # MARICO_LIVE_MODE=1: offer LIVE calls (paid providers)
-    persist: bool = False               # MARICO_API_PERSIST=1: LIVE calls write to the working database
-    max_active_calls: int = 8
-    idle_timeout_seconds: int = 1800
-
-    @classmethod
-    def from_env(cls) -> ApiSettings:
-        origins = tuple(o.strip() for o in os.environ.get("MARICO_API_CORS_ORIGINS", "").split(",") if o.strip())
-        return cls(
-            host=os.environ.get("MARICO_API_HOST", "127.0.0.1").strip() or "127.0.0.1",
-            port=int(os.environ.get("MARICO_API_PORT", "8000")),
-            cors_origins=origins or cls.cors_origins,
-            live_enabled=os.environ.get("MARICO_LIVE_MODE", "0").strip() == "1",
-            persist=os.environ.get("MARICO_API_PERSIST", "0").strip() == "1",
-        )
-
-
 class TimedProvider:
-    """Wraps the LLM provider of a call; measures time spent inside model requests."""
+    """Wraps the LLM provider of a call; measures time spent inside model requests.
 
-    def __init__(self, inner: LLMProvider) -> None:
+    ``simulated`` is the wrapped provider's own declaration (the scripted model says True,
+    the Anthropic adapter False), so the console labels what actually answers, not the mode.
+    """
+
+    def __init__(self, inner: LLMProvider, *, default_simulated: bool) -> None:
         self.inner = inner
         self.name = inner.name
         self.model = inner.model
+        self.simulated: bool = getattr(inner, "simulated", default_simulated)
         self.elapsed_ms = 0
         self.requests = 0
 
@@ -256,6 +240,8 @@ class CallManager:
     # ------------------------------------------------------------------ health and lookups
 
     def health(self) -> dict[str, Any]:
+        llm_ready = self._live_llm_factory is not None or anthropic_credential_resolvable()
+        speech_ready = sarvam_key_present()
         return {
             "status": "ok",
             "voice": "turn-based (one recorded utterance per turn); not real-time telephony",
@@ -263,8 +249,19 @@ class CallManager:
                 "SIMULATED": {"available": True, "llm": "scripted", "stt": "scripted", "tts": "scripted"},
                 "LIVE": {"available": self.api.live_enabled, "enabled_by": "MARICO_LIVE_MODE=1",
                          "anthropic_credential_in_environment": credential_source() is not None,
-                         "sarvam_api_key_configured": sarvam_key_present()},
+                         "anthropic_credential_resolvable": llm_ready,
+                         "sarvam_api_key_configured": speech_ready,
+                         # whether each LIVE provider could be used now (nothing is sent to find out)
+                         "providers": {
+                             "llm": {"ready": llm_ready, "provider": "anthropic", "model": self.agent_settings.model},
+                             "stt": {"ready": speech_ready or self._live_stt_factory is not None,
+                                     "provider": "sarvam", "model": self.voice.stt_model},
+                             "tts": {"ready": speech_ready or self._live_tts_factory is not None,
+                                     "provider": "sarvam", "model": self.voice.tts_model}}},
             },
+            "voice_limits": {"max_audio_seconds": self.voice.max_audio_seconds,
+                             "min_audio_seconds": self.voice.min_audio_seconds,
+                             "max_audio_bytes": self.voice.max_audio_bytes},
             "database": {"schema": "v5", "demo_database": "working database" if self.api.persist
                          else "temporary copy of the working database"},
             "active_calls": sum(1 for h in self._calls.values() if not h.ended),
@@ -379,7 +376,7 @@ class CallManager:
     def _configure_providers(self, handle: CallHandle) -> None:
         if handle.mode == SIMULATED:
             assert handle.scenario is not None
-            handle.llm = TimedProvider(ScriptedProvider(handle.scenario.script()))
+            handle.llm = TimedProvider(ScriptedProvider(handle.scenario.script()), default_simulated=True)
             handle.stt = ScriptedSpeechToText(handle.next_script_line)
             handle.tts = ScriptedTextToSpeech() if handle.voice_output else None
             if not handle.voice_output:
@@ -390,7 +387,26 @@ class CallManager:
         else:
             from app.agent.anthropic_provider import AnthropicProvider
             llm = AnthropicProvider(self.agent_settings)
-        handle.llm = TimedProvider(llm)
+        has_credential = getattr(llm, "credential_available", None)
+        if callable(has_credential) and not has_credential():
+            # Fail before the call starts: a LIVE call without a model would only fail on its first turn.
+            details: dict[str, Any] = {"fallback_mode": SIMULATED}
+            if getattr(llm, "configuration_problem", None):
+                details["problem"] = llm.configuration_problem
+            raise ApiError(503, "LLM_NOT_CONFIGURED",
+                           "LIVE calls need an Anthropic credential for this application, and none was found. "
+                           "Set ANTHROPIC_API_KEY (or run `ant auth login`) and restart the API. "
+                           "Simulated demo calls work without one.", details=details)
+        handle.llm = TimedProvider(llm, default_simulated=False)
+        self._configure_live_speech(handle)
+        for role, provider in (("speech-to-text", handle.stt), ("text-to-speech", handle.tts)):
+            if provider is not None and provider.simulated:
+                # Never let a scripted transcript or a chime pass as a LIVE provider result.
+                _close_providers(handle)
+                raise ApiError(500, "SIMULATED_PROVIDER_IN_LIVE_MODE",
+                               f"a simulated {role} provider was configured for a LIVE call; refusing to start")
+
+    def _configure_live_speech(self, handle: CallHandle) -> None:
         if self._live_stt_factory is not None:
             handle.stt = self._live_stt_factory()
         elif sarvam_key_present():
@@ -614,13 +630,7 @@ class CallManager:
             return snapshot
         handle.final_state = self._run(work)
         handle.agent = None
-        for provider in (handle.stt, handle.tts):        # release HTTP connection pools (live adapters)
-            close = getattr(provider, "close", None)
-            if callable(close):
-                try:
-                    close()
-                except Exception:  # noqa: BLE001 - closing must not fail the call's end
-                    log.warning("provider close failed call_id=%s", handle.call_id)
+        _close_providers(handle)
 
     def _close_db(self, handle: CallHandle) -> None:
         if handle.conn is not None:
@@ -681,6 +691,17 @@ UNSUPPORTED = {
     "Hinglish": "Maaf kijiye, abhi main {language} mein baat nahi kar sakta. Hum Hindi, English ya Hinglish mein baat "
                 "kar sakte hain, ya main kisi colleague se aapko call back karwa sakta hoon.",
 }
+
+
+def _close_providers(handle: CallHandle) -> None:
+    """Release the HTTP connection pools of the live speech adapters (best effort)."""
+    for provider in (handle.stt, handle.tts):
+        close = getattr(provider, "close", None)
+        if callable(close):
+            try:
+                close()
+            except Exception:  # noqa: BLE001 - closing must not fail the call's end
+                log.warning("provider close failed call_id=%s", handle.call_id)
 
 
 def _speech_status(exc: SpeechProviderError) -> int:

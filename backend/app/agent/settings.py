@@ -34,17 +34,31 @@ MARICO_AGENT_STATE_NOTES            system_message         or user_text: how per
                                                            a delimited note in the user turn)
 MARICO_AGENT_LOW_CONFIDENCE         0.6                    transcript confidence below which order
                                                            changes are blocked for that turn
+                                                           (0.3-0.95: the guard can be tuned, not
+                                                           switched off)
 ==================================  =====================  =======================================
+
+Validation. Every value is checked when the settings are built, and an invalid one
+raises ``ValueError`` naming the variable. Bounds: model ID ``claude-...`` (lower-case
+letters, digits, ``-`` and ``.``); max tokens 1-16000 (the adapter does not stream, and
+the SDK refuses long non-streaming requests); timeout 1-120 s; retries 0-5; tool rounds
+and tools per response 1-20. An empty variable means the default.
+
+Not configurable on purpose: do-not-call, stock checks, the explicit order confirmation,
+the confirmation token and the read-back are rules in code, not thresholds.
 """
 
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 from typing import Literal
 
 DEFAULT_MODEL = "claude-opus-5-5"
 EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
+MODEL_ID = re.compile(r"^claude-[a-z0-9]+(?:[-.][a-z0-9]+)*$")
+LOW_CONFIDENCE_RANGE = (0.3, 0.95)
 StateNoteMode = Literal["system_message", "user_text"]
 
 
@@ -65,19 +79,26 @@ class AgentSettings:
     max_utterance_chars: int = 1000
 
     def __post_init__(self) -> None:
+        if not MODEL_ID.match(self.model or ""):
+            raise ValueError(f"MARICO_AGENT_MODEL must be an Anthropic model ID such as {DEFAULT_MODEL!r}, "
+                             f"got {self.model!r}")
         if self.effort not in EFFORT_LEVELS:
-            raise ValueError(f"effort must be one of {EFFORT_LEVELS}, got {self.effort!r}")
-        for name in ("max_tokens", "max_tool_rounds", "max_tools_per_response", "max_consecutive_provider_failures",
-                     "max_utterance_chars"):
+            raise ValueError(f"MARICO_AGENT_EFFORT must be one of {EFFORT_LEVELS}, got {self.effort!r}")
+        for name, high in (("max_tokens", 16_000), ("max_tool_rounds", 20), ("max_tools_per_response", 20),
+                           ("max_consecutive_provider_failures", 10), ("max_utterance_chars", 10_000)):
             value = getattr(self, name)
-            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-                raise ValueError(f"{name} must be a positive whole number, got {value!r}")
-        if self.max_retries < 0 or self.timeout_seconds <= 0:
-            raise ValueError("max_retries must be >= 0 and timeout_seconds > 0")
+            if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= high:
+                raise ValueError(f"{name} must be a whole number from 1 to {high}, got {value!r}")
+        if isinstance(self.max_retries, bool) or not isinstance(self.max_retries, int) or not 0 <= self.max_retries <= 5:
+            raise ValueError(f"max_retries (MARICO_AGENT_MAX_RETRIES) must be 0-5, got {self.max_retries!r}")
+        if not 1 <= self.timeout_seconds <= 120:
+            raise ValueError(f"timeout_seconds (MARICO_AGENT_TIMEOUT_SECONDS) must be 1-120, got {self.timeout_seconds!r}")
         if self.state_note_mode not in ("system_message", "user_text"):
-            raise ValueError("state_note_mode must be system_message or user_text")
-        if not 0 < self.low_confidence_threshold < 1:
-            raise ValueError("low_confidence_threshold must be between 0 and 1")
+            raise ValueError(f"MARICO_AGENT_STATE_NOTES must be system_message or user_text, got {self.state_note_mode!r}")
+        low, high = LOW_CONFIDENCE_RANGE
+        if not low <= self.low_confidence_threshold <= high:
+            raise ValueError(f"low_confidence_threshold (MARICO_AGENT_LOW_CONFIDENCE) must be {low}-{high}, "
+                             f"got {self.low_confidence_threshold!r}")
 
 
 def _env_int(name: str, default: int) -> int:
@@ -110,8 +131,8 @@ def _env_flag(name: str, default: bool) -> bool:
 
 def get_agent_settings() -> AgentSettings:
     return AgentSettings(
-        model=os.environ.get("MARICO_AGENT_MODEL") or DEFAULT_MODEL,
-        effort=os.environ.get("MARICO_AGENT_EFFORT") or "low",
+        model=(os.environ.get("MARICO_AGENT_MODEL") or "").strip() or DEFAULT_MODEL,
+        effort=(os.environ.get("MARICO_AGENT_EFFORT") or "").strip() or "low",
         max_tokens=_env_int("MARICO_AGENT_MAX_TOKENS", 4096),
         timeout_seconds=_env_float("MARICO_AGENT_TIMEOUT_SECONDS", 30.0),
         max_retries=_env_int("MARICO_AGENT_MAX_RETRIES", 2),

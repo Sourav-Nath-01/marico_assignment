@@ -13,7 +13,14 @@ from app.agent.conversation_state import ConversationState
 from app.agent.orchestrator import CallAgent
 from app.agent.scripted_provider import ScriptedProvider
 from app.agent.tool_registry import ToolOutcome, TurnLedger
-from app.agent.tools import TOOL_SPECS, TOOLS_BY_NAME, api_tool_definitions
+from app.agent.tools import (
+    MAX_STRICT_OPTIONAL_PARAMETERS,
+    MAX_STRICT_TOOLS,
+    MAX_STRICT_UNION_PARAMETERS,
+    TOOL_SPECS,
+    TOOLS_BY_NAME,
+    api_tool_definitions,
+)
 from app.data.repository import connect
 
 S = ConversationState
@@ -52,14 +59,32 @@ def test_the_tool_set_is_exactly_the_allowlist():
 
 
 @pytest.mark.parametrize("definition", api_tool_definitions(), ids=lambda d: d["name"])
-def test_every_tool_schema_is_strict(definition):
-    assert definition["strict"] is True and definition["description"].strip()
+def test_every_tool_schema_is_strict_compatible_and_every_tool_with_arguments_is_strict(definition):
+    takes_arguments = bool(definition["input_schema"]["properties"])
+    assert definition["strict"] is takes_arguments and definition["description"].strip()
     assert set(definition) == {"name", "description", "input_schema", "strict"}
     for path, node in _walk(definition["input_schema"]):
         assert not UNSUPPORTED_IN_STRICT & set(node), path
         if node.get("type") == "object":
             assert node["additionalProperties"] is False, path
             assert sorted(node["required"]) == sorted(node["properties"]), path
+
+
+def test_the_strict_tools_fit_the_api_schema_complexity_limits():
+    # Above any of these the Messages API rejects every request with HTTP 400, so no LIVE turn works.
+    strict = [d for d in api_tool_definitions() if d["strict"]]
+    nodes = [node for d in strict for _, node in _walk(d["input_schema"])]
+    optional = sum(len(set(n["properties"]) - set(n["required"])) for n in nodes if n.get("type") == "object")
+    unions = sum(1 for n in nodes if "anyOf" in n or isinstance(n.get("type"), list))
+    assert len(strict) <= MAX_STRICT_TOOLS
+    assert optional <= MAX_STRICT_OPTIONAL_PARAMETERS
+    assert unions <= MAX_STRICT_UNION_PARAMETERS
+
+
+def test_only_tools_without_arguments_are_sent_without_strict():
+    loose = {spec.name for spec in TOOL_SPECS if not spec.api_definition()["strict"]}
+    assert loose == {spec.name for spec in TOOL_SPECS if spec.args_model.model_fields == {}}
+    assert all(spec.args_model.model_config.get("extra") == "forbid" for spec in TOOL_SPECS)
 
 
 @pytest.mark.parametrize("spec", TOOL_SPECS, ids=lambda s: s.name)

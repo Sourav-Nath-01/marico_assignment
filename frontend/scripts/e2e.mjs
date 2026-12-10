@@ -3,7 +3,8 @@
 // Chrome's fake microphone (--use-fake-device-for-media-stream) feeds a test tone into the
 // page's real recording code: getUserMedia -> WAV encoder -> POST /turn/audio -> scripted
 // speech-to-text -> Phase 4 orchestrator -> scripted speech output -> <audio> playback.
-// Screenshots go to docs/screenshots/. Needs both servers running:
+// Screenshots go to docs/screenshots/ (or E2E_SCREENSHOT_DIR, to check the console without
+// replacing the committed screenshots). Needs both servers running:
 //   backend:  python -m app.api.server      frontend:  npm run dev
 // Usage: CHROME_PATH=/usr/bin/google-chrome npm run e2e
 import { mkdir, writeFile } from "node:fs/promises";
@@ -13,7 +14,7 @@ import puppeteer from "puppeteer-core";
 
 const BASE = process.env.CONSOLE_URL ?? "http://127.0.0.1:5173";
 const CHROME = process.env.CHROME_PATH ?? "/usr/bin/google-chrome";
-const OUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../docs/screenshots");
+const OUT = process.env.E2E_SCREENSHOT_DIR || path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../docs/screenshots");
 
 const browser = await puppeteer.launch({
   executablePath: CHROME,
@@ -54,13 +55,21 @@ const clickText = async (selector, text) => {
   throw new Error(`no ${selector} containing ${JSON.stringify(text)}; saw ${JSON.stringify(seen)}; alert ${JSON.stringify(alertText)}`);
 };
 const agentCount = () => page.$$eval(".msg.agent", (els) => els.length);
+// Idle = no request in flight (the call panel's status element carries data-busy="" when idle).
 const waitIdle = () =>
-  page.waitForFunction(() => !document.body.innerText.includes("Agent thinking…") && !document.body.innerText.includes("Starting…"), { polling: 100, timeout: 20000 });
+  page.waitForFunction(() => (document.querySelector(".speaking")?.getAttribute("data-busy") ?? "") === "" && !document.body.innerText.includes("Starting…"), { polling: 100, timeout: 20000 });
 const shot = async (name) => {
   await page.screenshot({ path: path.join(OUT, `${name}.png`), fullPage: true });
-  console.log(`  screenshot docs/screenshots/${name}.png`);
+  console.log(`  screenshot ${path.join(OUT, `${name}.png`)}`);
 };
 const turns = [];
+const openTab = (name) => page.$$eval(".tabs button", (bs, n) => bs.find((b) => b.textContent === n)?.click(), name);
+// A screenshot must show what its name says: fail the run instead of keeping a misleading picture.
+const expectText = async (what, ...needles) => {
+  const body = await page.evaluate(() => document.body.innerText);
+  const missing = needles.filter((n) => !body.includes(n));
+  if (missing.length) throw new Error(`${what}: page does not show ${JSON.stringify(missing)}`);
+};
 
 async function runDemo(number, { voiceTurns = [], shots = {} } = {}) {
   await page.goto(BASE, { waitUntil: "domcontentloaded" });
@@ -92,17 +101,34 @@ async function runDemo(number, { voiceTurns = [], shots = {} } = {}) {
     const alert = await page.$(".alert");
     if (alert) throw new Error(`demo ${number} turn ${turn}: ${await alert.evaluate((e) => e.textContent)}`);
     turns.push({ demo: number, turn, channel: voiceTurns.includes(turn) ? "voice" : "text", browser_ms: Date.now() - started });
-    if (shots[turn]) await shot(shots[turn]);
+    const wanted = shots[turn];
+    if (wanted) {
+      if (typeof wanted === "string") await shot(wanted);
+      else {
+        if (wanted.tab) await openTab(wanted.tab);
+        if (wanted.expect) await expectText(wanted.name, ...wanted.expect);
+        await shot(wanted.name);
+      }
+    }
   }
   return page.evaluate(() => document.querySelector(".call-result")?.textContent ?? "");
 }
 
 await mkdir(OUT, { recursive: true });
 const results = {};
+console.log("dashboard (demo 1 selected, before the call)");
+await page.goto(BASE, { waitUntil: "domcontentloaded" });
+await page.waitForSelector(".demo-item");
+await (await page.$$(".demo-item"))[0].click();
+await expectText("00_dashboard", "SIMULATED providers", "Anand Stores");
+await shot("00_dashboard");
 console.log("demo 1 (Hindi order; turns 1, 3 and 5 spoken through the browser microphone)");
 results.d1 = await runDemo(1, { voiceTurns: [1, 3, 5], shots: { 3: "01_hindi_readback", 4: "02_hindi_confirmed" } });
-await page.$$eval(".tabs button", (bs) => bs.find((b) => b.textContent === "Context")?.click());
+await openTab("Context");
 await shot("03_hindi_context");
+await page.$eval("details.record", (d) => { d.open = true; });
+await expectText("16_order_record_json", "ORDER_CONFIRMED", "PENDING", "not delivered");
+await shot("16_order_record_json");
 console.log("demo 2 (English)");
 results.d2 = await runDemo(2, { voiceTurns: [2, 4], shots: { 3: "04_english_readback" } });
 console.log("demo 4 (ambiguous Parachute SKU)");
@@ -122,6 +148,12 @@ results.d3 = await runDemo(3, { voiceTurns: [4], shots: { 5: "11_language_switch
 console.log("demo 10 (R001 do-not-call)");
 results.d10 = await runDemo(10);
 await shot("12_dnc_blocked");
+console.log("demo 11 (recommendation from purchase history)");
+results.d11 = await runDemo(11, { voiceTurns: [3], shots: { 2: { name: "13_recommendation", tab: "Recs", expect: ["Saffola Oats"] } } });
+console.log("demo 12 (cross-sell accepted, R063)");
+results.d12 = await runDemo(12, { shots: { 4: { name: "14_cross_sell", expect: ["Saffola Oats", "Parachute"] } } });
+console.log("demo 13 (declines today, agrees to a callback)");
+results.d13 = await runDemo(13, { voiceTurns: [4], shots: { 4: { name: "15_callback_declines_today", expect: ["allback"] } } });
 
 await writeFile(path.join(OUT, "e2e_result.json"), JSON.stringify({ results, turns, uploads, playback_count: playback.length, playback_sample: playback.slice(0, 3), errors }, null, 2));
 console.log(JSON.stringify({ results, voice_uploads: uploads.length, upload_types: [...new Set(uploads.map((u) => u.contentType.split(";")[0]))], playbacks: playback.length, console_errors: errors }, null, 2));

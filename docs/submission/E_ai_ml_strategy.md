@@ -1,6 +1,6 @@
 # Deliverable E, part 2: AI and machine-learning strategy
 
-> **Nothing in this document is implemented.** It is future work, attached to roadmap stages E4–E7 (`E_production_roadmap.md`). The prototype uses an LLM for conversation and tool calling, and **deterministic rules** for every business decision. No model has been trained or fine-tuned.
+> **Nothing in sections A–G is implemented.** It is future work, attached to roadmap stages E4–E7 (`E_production_roadmap.md`). The prototype uses an LLM for conversation and tool calling, and **deterministic rules** for every business decision. No model has been trained or fine-tuned, and the repository contains no model weights or checkpoints (§1a).
 
 ## 1. What the prototype uses today, and why nothing is trained yet
 
@@ -12,6 +12,25 @@
 | When to cross-sell | Rule: dataset tag, explicit rule, validated against history and stock | C: contextual bandit over validated offers |
 | How to talk | LLM (`claude-opus-5-5`) with 25 tools, a state machine and output guards | D: model choice and, only if justified, fine-tuning; E: RAG for product knowledge |
 | How the work is split | One agent; deterministic services do the specialist work | F: optional multi-agent design |
+
+### 1a. Models and parameters in the prototype (checked against the source, 2026-12-09)
+
+| Component | What it is | Code | Configured by |
+|---|---|---|---|
+| Conversation and tool calling | Hosted LLM: Anthropic Messages API, `claude-opus-5-5` by default, effort `low`, prompt caching on, 25 tools (19 strict) | `backend/app/agent/anthropic_provider.py` | `MARICO_AGENT_MODEL` (checked against the `claude-…` ID pattern), `MARICO_AGENT_EFFORT`, `MARICO_AGENT_MAX_TOKENS`, `…_TIMEOUT_SECONDS`, `…_MAX_RETRIES`, `…_MAX_TOOL_ROUNDS`, `…_PROMPT_CACHING` |
+| Speech-to-text | Hosted model: Sarvam Saaras `saaras:v4` (REST, one utterance ≤ 30 s) | `backend/app/voice/sarvam.py` | `SARVAM_STT_MODEL` (pattern `saaras:vN`), `SARVAM_TIMEOUT_SECONDS`, `SARVAM_MAX_RETRIES` |
+| Text-to-speech | Hosted model: Sarvam Bulbul `bulbul:v3`, speaker `shubh` | `backend/app/voice/sarvam.py` | `SARVAM_TTS_MODEL`, `SARVAM_TTS_SPEAKER`, `SARVAM_TTS_PACE`, `SARVAM_TTS_SAMPLE_RATE` |
+| Product matching | Alias table plus `difflib` string similarity (cutoff 0.8); ambiguous or unknown → ask, never guess | `backend/app/domain/sku_resolver.py`, `sku_aliases.json` | fixed in code |
+| Due-ness, ranking, quantity, cross-sell | Deterministic formulas and rules (`business_logic.md`); at most 3 primary suggestions; a 30-day month | `backend/app/domain/` | fixed in code |
+| Low transcript confidence | Order changes refused below 0.6 | `backend/app/agent/` | `MARICO_AGENT_LOW_CONFIDENCE`, bounded to 0.3–0.95 |
+| SIMULATED stand-ins | Scripted model, scripted transcript (the script's next line), chime | `scripted_provider.py`, `app/voice/scripted.py` | SIMULATED mode only; refused in LIVE calls |
+
+**No trained artefacts.** There are no weights or checkpoints (`*.pkl`, `*.pt`, `*.onnx`, `*.joblib`, `*.safetensors`, `*.ckpt`, `*.h5`) in the repository. The backend's dependencies are `anthropic`, `openpyxl`, `pydantic`, `fastapi`, `uvicorn`, `python-multipart` and `httpx`, none of them an ML library. The only learned models involved are the three hosted ones above, reached over HTTPS in LIVE mode.
+
+**What is configurable and what is not.**
+* *Configurable* (`backend/app/settings.py`, every variable validated at startup, listed empty in `.env.example`): provider models, timeouts, retries, token and loop limits, the low-confidence threshold within bounds, and audio limits.
+* *Fixed in code, on purpose*: the matching cutoff, the suggestion count, the 30-day month and the ranking formulas. These are tested business behaviour, so changing one is a reviewed code change, not a deployment setting.
+* *Not configurable at all*: do-not-call, stock checks, the read-back and explicit confirmation, and the voice-language restrictions. No model score or setting can switch them off.
 
 **Why nothing is trained now.**
 
@@ -238,6 +257,44 @@ A fine-tuned model is adopted only if it is better on the target failure and no 
 
 ---
 
+## G. Model artefacts and registry (design only)
+
+When the first trained model (A or B) passes its offline gate, it needs a controlled way into the service. **This section is not implemented, on purpose**: a loader with no model behind it would be dead code that looks like ML.
+
+**Artefact.** Each version is an immutable folder in an artefact store (object storage or a model registry), never in git:
+
+```
+models/next_best_product/1.3.0/
+  model.txt            LightGBM text dump (or ONNX for portable inference)
+  manifest.json
+```
+
+**Manifest** (one per version):
+* name, semantic version, creation time and owner;
+* training-code commit and the training data snapshot: source, date range, row counts and a hash of the extract;
+* feature list with a feature-schema version, and the label definition and attribution window;
+* metrics on the held-out, later test period, **beside the rule baseline's** on the same period;
+* framework and version, and the SHA-256 of every file;
+* intended use, known limitations and the approval record (who approved it, and when).
+
+**Loading** (one function per model type, added with the first model):
+1. The deployment names the version to use (for example `MARICO_RANKER_VERSION=1.3.0`), plus a switch that turns model use off.
+2. At startup the service fetches that version and checks every file's SHA-256 against the manifest. It also checks that the manifest's feature-schema version equals the one the code computes, and that the framework version is compatible.
+3. Any failure means the model is not used. The service logs the reason, emits a metric and runs on the rules. It does not refuse to take calls, because the rules are a complete, tested policy.
+
+**At run time.** The model returns scores only. Its output passes through the same deterministic validation the rules' output does today: do-not-call, eligibility, stock, MOQ, price and pack. Each decision is logged with the model version, so outcomes can be attributed. Shadow mode scores every call and logs the difference from the rules, without acting on it.
+
+**Rollback.** Older versions stay in the store. Rolling back changes one setting, and turning the switch off returns to the rules immediately.
+
+**Tests to add with the first model:**
+* a manifest-schema test;
+* a checksum mismatch is refused;
+* a feature-schema mismatch is refused;
+* a missing artefact falls back to the rules;
+* the rules still decide when the model is switched off.
+
+---
+
 ## Summary
 
 | Strategy | Status | Minimum data before work starts | Gate to production |
@@ -248,3 +305,4 @@ A fine-tuned model is adopted only if it is better on the target failure and no 
 | D. Fine-tuning | Proposed, only if justified | Consented, labelled real conversations | Better on the target failure, no worse elsewhere, on a held-out set |
 | E. RAG | Proposed | Approved, owned, dated documents | Cited, current sources; never a source of prices or stock |
 | F. Multi-agent | Optional | The E1 evaluation set | Beats the single agent on success, accuracy, latency, cost and policy |
+| G. Artefact registry | Design only; build with the first model | A model that has passed its offline gate | Checksums, schema check and rule fallback tested before first use |

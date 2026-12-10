@@ -115,6 +115,7 @@ class ScriptedProvider:
     name: str = "scripted"
     model: str | None = "scripted"
     requests: list[dict[str, Any]] = field(default_factory=list)
+    simulated: bool = True              # always: shown as SIMULATED wherever it answers
 
     def __post_init__(self) -> None:
         self._steps = iter(list(self.script))

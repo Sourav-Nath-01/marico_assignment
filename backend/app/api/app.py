@@ -20,13 +20,12 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from app.agent.orchestrator import AgentStartupError
-from app.agent.settings import get_agent_settings
-from app.api.calls import ApiError, ApiSettings, CallManager
+from app.api.calls import ApiError, CallManager
 from app.api.demos import ALL_SCENARIOS, DEMOS, DEMOS_BY_SCENARIO
 from app.api.schemas import ErrorResponse, StartCallRequest, StartCallResponse, TextTurnRequest, TurnResponse
-from app.config import get_settings
+from app.api.settings import ApiSettings
+from app.settings import load_settings
 from app.voice.audio import ALLOWED_CONTENT_TYPES
-from app.voice.settings import VoiceSettings
 from app.voice.speech import STT_SELECTIONS, VOICE_LANGUAGES
 
 log = logging.getLogger(__name__)
@@ -42,8 +41,8 @@ def create_app(manager: CallManager | None = None, *, api_settings: ApiSettings 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if getattr(app.state, "manager", None) is None:
-            app.state.manager = CallManager(get_settings(), api=api, voice=VoiceSettings.from_env(),
-                                            agent_settings=get_agent_settings())
+            loaded = load_settings()                # every invalid variable is reported at once
+            app.state.manager = CallManager(loaded.data, api=api, voice=loaded.voice, agent_settings=loaded.agent)
         try:
             yield
         finally:

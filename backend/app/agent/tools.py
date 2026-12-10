@@ -1,9 +1,11 @@
 """Tool definitions: what the model may call, with which arguments, in which call states.
 
 Each tool has
-* a strict JSON schema for the API (``strict: true``; every object has
+* a strict-mode-compatible JSON schema for the API (every object has
   ``additionalProperties: false`` and lists all properties as required; no
-  numeric or length constraints, which strict mode does not support),
+  numeric or length constraints, which strict mode does not support). Tools
+  that take arguments are sent with ``strict: true``; the API allows at most
+  ``MAX_STRICT_TOOLS`` of them per request,
 * a Pydantic model that validates the arguments again in code, including the
   limits the schema cannot express,
 * the call states in which the backend allows it.
@@ -32,7 +34,11 @@ from app.agent.conversation_state import (
 from app.agent.language import SUPPORTED_LANGUAGES
 
 S = ConversationState
-SkuId = Annotated[StrictStr, StringConstraints(pattern=r"^P\d{3}$")]
+# The Messages API's documented "schema complexity limits" for strict tools, per request.
+MAX_STRICT_TOOLS = 20
+MAX_STRICT_OPTIONAL_PARAMETERS = 24
+MAX_STRICT_UNION_PARAMETERS = 16
+SkuId =Annotated[StrictStr, StringConstraints(pattern=r"^P\d{3}$")]
 
 
 class Args(BaseModel):
@@ -164,8 +170,12 @@ class ToolSpec:
     blocked_on_low_confidence: bool = False
 
     def api_definition(self) -> dict[str, Any]:
+        # Only tools that take arguments are sent with strict: true. The Messages API accepts at
+        # most MAX_STRICT_TOOLS strict tools per request and rejects the whole request (HTTP 400)
+        # above that. A tool without arguments gains nothing from strict decoding: its only valid
+        # input is {} and NoArgs (extra="forbid") rejects anything else before any engine runs.
         return {"name": self.name, "description": self.description, "input_schema": self.input_schema,
-                "strict": True}
+                "strict": bool(self.input_schema["properties"])}
 
 
 _CALLBACK_STATES = frozenset({S.IDENTITY_PENDING, S.CONSENT_PENDING, S.SALES_DECLINED, S.CALLBACK_REQUESTED,

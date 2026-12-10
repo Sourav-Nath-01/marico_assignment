@@ -42,7 +42,7 @@ from app.agent.guards import (
 )
 from app.agent.readback import READBACK_LANGUAGES, follow_up_question, render_readback
 from app.agent.session import CallSession, PendingConfirmation, ToolAudit
-from app.agent.tools import TOOLS_BY_NAME, Args, ToolSpec
+from app.agent.tools import TOOLS_BY_NAME, ToolSpec
 from app.config import Settings
 from app.domain.alternatives import find_pack_alternatives
 from app.domain.calls import (

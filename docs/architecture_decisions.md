@@ -5,8 +5,9 @@ intelligence and recommendation engine, detailed in `business_logic.md`), Phase 
 (order management engine, detailed in `order_management.md`), Phase 4 (text
 conversational agent, detailed in `conversation_design.md`) and Phase 5 (demo API, console
 and turn-based voice, detailed in `voice_architecture.md`) are implemented. The agent and
-the voice path have been exercised only with scripted providers (SIMULATED) and fake
-provider servers; no live Anthropic or Sarvam request has been made.
+the voice path have been exercised with scripted providers (SIMULATED), fake provider
+servers and, on 2026-12-10, six live calls with real Anthropic and Sarvam credentials
+(`voice_architecture.md` §9c).
 Everything marked *design* below is agreed but **not implemented**; it will be built
 only in the phase that is approved for it.
 
@@ -145,10 +146,14 @@ Full description: `conversation_design.md` §10 and §12.
 * Model `claude-opus-5-5` (configurable, `MARICO_AGENT_MODEL`), `output_config.effort`
   `low` by default; `thinking` is not sent (always on for this model). `tool_choice` is
   always `auto`; forced `any` / `tool` is never sent.
-* All 25 tools are strict (`strict: true`, `additionalProperties: false`, every property
-  required, optional values nullable, no keywords strict mode rejects); a test checks
-  each schema against its Pydantic argument model, which enforces the numeric and length
-  limits.
+* All 25 tool schemas are strict-mode compatible (`additionalProperties: false`, every
+  property required, optional values nullable, no keywords strict mode rejects). The 19
+  tools that take arguments are sent with `strict: true`; the 6 without arguments are
+  not, because the API accepts at most 20 strict tools per request and rejects the whole
+  request (HTTP 400) above that. Their only valid input is `{}`, which their Pydantic
+  model enforces anyway. A test keeps the strict set within the API's documented schema
+  limits, and another checks each schema against its Pydantic argument model, which
+  enforces the numeric and length limits.
 * Manual tool loop: every content block is handled by its `type`; every `stop_reason`
   (`end_turn`, `tool_use`, `max_tokens`, `pause_turn`, `refusal`, `stop_sequence`) has a
   defined path; assistant content is appended back unchanged (thinking included); every

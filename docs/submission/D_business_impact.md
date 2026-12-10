@@ -2,7 +2,7 @@
 
 > **Every number in this document is an estimate. None is a measured business result, and none is a Marico figure.**
 >
-> * No live call has been made. Answer, conversion, acceptance, uplift, escalation and prompt-cache hit rates are **assumptions** for a pilot to measure. Token counts are estimated from **simulated** (scripted) requests, not observed on live responses.
+> * Only six live test calls have been made (2026-12-10, `../voice_architecture.md` §9c), far too few to measure a rate. Answer, conversion, acceptance, uplift, escalation and prompt-cache hit rates are **assumptions** for a pilot to measure. Token counts are estimated from **simulated** (scripted) requests.
 > * Retailer values come from the **synthetic** challenge dataset, not from Marico's books.
 > * Unit prices are published list prices with the date they were read. Where no source exists, the item is left as a **parameter**.
 > * No saving or revenue gain is guaranteed.
@@ -77,7 +77,7 @@ These are properties of the prototype's code and scripts: how many requests it m
 * **Lifetime.** The default lifetime of a cache entry (its TTL) is 5 minutes.
 * **Minimum size.** Opus 5.5 caches prefixes of 512 tokens or more, and every request here is far above that.
 
-This is what the code sends. No live request has confirmed how the API behaves with it.
+This is what the code sends. Six live calls on 2026-12-10 showed the cache in use: 92.0% of all input was read from the cache over 75 requests (`../voice_architecture.md` §9c). That is the share defined in the next paragraph, not k, and six calls do not measure it.
 
 **Parameters with no price source here.** These are left as symbols, never filled in with invented values:
 
@@ -261,7 +261,7 @@ k = Σ (j = 2 … n) cache-read tokens of request j  ÷  Σ (j = 2 … n) P_(j�
 * **k is not the share of requests that hit.** A partial hit counts by its tokens.
 * **k is not the share of all input read from the cache.** That share is k × R ÷ T (85.6% in the base case). It is always lower, because a call's first request and each request's new tokens cannot be read.
 * **k = 100%** means every request read the whole of the previous request's input. That is the most caching within one call can achieve.
-* **80%, 95% and 100% are assumptions.** No live response has been observed, so none of them is a measured value.
+* **80%, 95% and 100% are assumptions.** Six live calls are too few to measure k, so none of them is a measured value.
 
 **How the script simplifies the caching.** The scripted calls meet the conditions for hits on every request (§1.2), but how often hits actually happen is the assumption *k*. Request j can read request j − 1 from the cache and writes only what is new. The script makes three simplifications.
 

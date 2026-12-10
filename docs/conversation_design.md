@@ -4,7 +4,7 @@ Phase 4 adds a text-first AI sales agent on top of the Phase 1–3 engines. It d
 
 Voice (speech-to-text, text-to-speech, telephony), a frontend, an HTTP API, a dialler and real distributor integration are **not** part of this phase.
 
-> **Testing status.** Every conversation in this repository has been run **SIMULATED**: a scripted provider plays fixed model responses through the real orchestrator, tools, order engine and database. **No live LLM call has been made**, because no Anthropic credentials are configured on the build machine. The Anthropic provider is implemented and unit-tested against a fake client (request shape, response conversion, error mapping), but its behaviour against the real API has not been observed.
+> **Testing status.** Every conversation in this repository has been run **SIMULATED**: a scripted provider plays fixed model responses through the real orchestrator, tools, order engine and database. The Anthropic provider is also unit-tested against a fake client (request shape, response conversion, error mapping). On 2026-12-10 the agent ran **LIVE** with Claude (`claude-opus-5-5`) on six test calls: 75 requests, three confirmed orders, no fallback replies (`voice_architecture.md` §9c). Everything else in this document was tested SIMULATED.
 
 ---
 
@@ -129,9 +129,10 @@ The migration from v4 is in place and keeps every order and reservation (`python
 
 ## 4. Tools
 
-All 25 tools have strict JSON schemas:
+All 25 tools have strict-mode-compatible JSON schemas:
 
-- `strict: true`, `additionalProperties: false`, every property required (optional values are `anyOf [... , null]`);
+- `additionalProperties: false`, every property required (optional values are `anyOf [... , null]`);
+- `strict: true` on the 19 tools that take arguments. The 6 tools without arguments are sent without it: the API accepts at most 20 strict tools per request (more is an HTTP 400 for every request), and a tool whose only valid input is `{}` gains nothing from it. `tests/test_agent_tools.py` keeps the strict set within the API's documented limits;
 - no `min`/`max` or length keywords, which strict mode does not support. Those limits are enforced by the matching Pydantic model (`extra="forbid"`, strict types).
 
 | Tool | Allowed in | Changes state or data | Blocked on low transcript confidence |
@@ -362,7 +363,7 @@ After `ant auth login`, pass `--provider anthropic` explicitly: the `auto` choic
 **Request shape.** Each request carries:
 
 - `tool_choice {"type": "auto"}` (forced tool choice is never sent);
-- the 25 strict tools and the system prompt, both unchanged for the whole call;
+- the 25 tools (19 of them strict) and the system prompt, both unchanged for the whole call;
 - the history, append-only. Assistant content is sent back exactly as received, thinking signatures included, except that the API's rule after a refusal fallback is applied: blocks of the declined attempt before the `fallback` block are dropped.
 
 Responses are parsed block by block, by type, and every stop reason is handled: `end_turn`, `tool_use`, `max_tokens`, `pause_turn`, `refusal`, `stop_sequence`. Non-streaming is used because replies are short.
@@ -427,7 +428,7 @@ A REAL LLM run (`--provider anthropic`) uses the same utterances and checks; che
 
 ## 15. Production limitations and open issues
 
-- **No live model run.** Prompt quality, tool-choice behaviour, language quality (especially regional languages) and the real request count and latency per call are unverified. The first live runs should be the scenario runner in REAL mode, reviewed turn by turn.
+- **Only six live calls.** Prompt quality, tool-choice behaviour, language quality (especially regional languages) and the request count and latency per call have been seen on six calls (`voice_architecture.md` §9c), not measured. The next live runs should be the scenario runner in REAL mode, reviewed turn by turn.
 - **Deterministic classifiers are lexicon-based.**
   - They are conservative: an unrecognised confirmation becomes UNCLEAR, so the retailer is asked again.
   - A bare "yes", "haan", "OK" or "theek hai" no longer confirms; the retailer must say an explicit phrase such as "Yes, confirm". This is safer but adds a turn for many retailers, and it must be checked with real calls.

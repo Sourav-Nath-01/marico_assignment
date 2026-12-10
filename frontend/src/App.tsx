@@ -8,6 +8,7 @@ import { OrderPanel } from "./components/OrderPanel";
 import { RetailerPanel } from "./components/RetailerPanel";
 import { Transcript } from "./components/Transcript";
 import { Badge } from "./components/ui";
+import { autoStopSeconds, liveReadiness, microphoneErrorMessage } from "./status";
 
 const asError = (e: unknown): ErrorBody =>
   e instanceof ApiFailure
@@ -31,6 +32,8 @@ export default function App() {
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [speaking, setSpeaking] = useState(false);
   const [sttLanguage, setSttLanguage] = useState("Hindi");
+  const [lastAudio, setLastAudio] = useState<AgentAudio | null>(null); // the newest reply, for the replay control
+  const [voiceTurn, setVoiceTurn] = useState(false); // the turn in flight was recorded (vs typed)
   const audio = useRef<HTMLAudioElement | null>(null);
   const recorder = useRef<Recorder | null>(null);
   const tick = useRef<number | undefined>(undefined);
@@ -58,6 +61,7 @@ export default function App() {
     (clip: AgentAudio | null) => {
       stopPlayback();
       if (!clip) return;
+      setLastAudio(clip);
       const element = new Audio(`data:${clip.media_type};base64,${clip.base64}`);
       audio.current = element;
       element.onplaying = () => setSpeaking(true);
@@ -102,6 +106,7 @@ export default function App() {
     setError(null);
     setNotices([]);
     stopPlayback();
+    setLastAudio(null);
     try {
       const s = await api.start(retailer.retailer_id, mode, mode === "SIMULATED" ? scenario?.scenario_id ?? null : null, voiceOutput);
       setCall(s.state);
@@ -133,6 +138,7 @@ export default function App() {
   const sendText = async (text: string) => {
     if (!call) return;
     stopPlayback();
+    setVoiceTurn(false);
     setBusy("turn");
     setError(null);
     try {
@@ -150,6 +156,7 @@ export default function App() {
     if (!rec?.recording || !call) return;
     window.clearInterval(tick.current);
     setRecording(false);
+    setVoiceTurn(true);
     setBusy("turn");
     setError(null);
     try {
@@ -171,7 +178,7 @@ export default function App() {
     }
     stopPlayback(); // barge-in: stop the agent and record a new utterance
     setError(null);
-    const rec = new Recorder(() => stopAndSendRef.current());
+    const rec = new Recorder(() => stopAndSendRef.current(), recordLimit);
     recorder.current = rec;
     try {
       await rec.start();
@@ -180,11 +187,13 @@ export default function App() {
       const began = Date.now();
       tick.current = window.setInterval(() => setRecordSeconds((Date.now() - began) / 1000), 250);
     } catch (e) {
-      setError({ ...asError(e), code: "MICROPHONE", text_fallback: true });
+      setError({ code: "MICROPHONE", message: microphoneErrorMessage(e, window.isSecureContext !== false), retryable: true, text_fallback: true, details: {} });
     }
   };
 
   const live = mode === "LIVE";
+  const readiness = liveReadiness(health);
+  const recordLimit = autoStopSeconds(health?.voice_limits?.max_audio_seconds);
   return (
     <div className="app">
       <header className="topbar">
@@ -199,10 +208,20 @@ export default function App() {
         </div>
         <div className="topbar-status">
           <Badge tone={live ? "live" : "sim"}>{live ? "LIVE providers (paid)" : "SIMULATED providers"}</Badge>
-          {health && (
-            <Badge tone={health.modes.LIVE.available ? "info" : "neutral"} title="LIVE needs MARICO_LIVE_MODE=1 and credentials">
-              Live mode {health.modes.LIVE.available ? "available" : "off"}
+          {health && !readiness.offered && (
+            <Badge tone="neutral" title="LIVE needs MARICO_LIVE_MODE=1 and credentials">
+              Live mode off
             </Badge>
+          )}
+          {readiness.offered && (
+            <>
+              <Badge tone={readiness.canStart ? "live" : "warn"} title={health?.modes.LIVE.providers?.llm.model}>
+                Live LLM {readiness.canStart ? "ready" : "not configured"}
+              </Badge>
+              <Badge tone={readiness.voiceIn ? "live" : "warn"} title="Sarvam speech-to-text and text-to-speech">
+                Live voice {readiness.voiceIn ? "ready" : "off (no SARVAM_API_KEY)"}
+              </Badge>
+            </>
           )}
           <Badge tone="neutral">Snapshot 2026-11-20</Badge>
         </div>
@@ -234,6 +253,11 @@ export default function App() {
             recording={recording}
             recordSeconds={recordSeconds}
             speaking={speaking}
+            readiness={readiness}
+            recordLimit={recordLimit}
+            voiceTurn={voiceTurn}
+            lastAudio={lastAudio}
+            onReplay={() => play(lastAudio)}
             sttLanguage={sttLanguage}
             onSttLanguage={setSttLanguage}
             error={error}

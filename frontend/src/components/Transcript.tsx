@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { CallState } from "../api";
+import { audioBadge, transcriptBadge } from "../status";
 import { Badge, Card, Empty } from "./ui";
 
 export function Transcript(props: { call: CallState | null }) {
@@ -19,17 +20,12 @@ export function Transcript(props: { call: CallState | null }) {
                 <Badge tone={e.channel === "voice" ? "info" : "neutral"}>{e.channel === "voice" ? "voice" : "text"}</Badge>
               )}
               {e.speaker === "retailer" && e.transcription && (
-                <Badge tone={e.transcription.simulated ? "sim" : "live"} title={e.transcription.confidence_basis}>
-                  STT {e.transcription.simulated ? "simulated" : e.transcription.provider}
-                  {e.transcription.confidence !== null ? ` · conf ${e.transcription.confidence.toFixed(2)}` : ""}
+                <Badge tone={transcriptBadge(e.transcription).tone} title={e.transcription.confidence_basis}>
+                  {transcriptBadge(e.transcription).text}
                 </Badge>
               )}
               {e.speaker === "retailer" && e.transcription?.low_confidence && <Badge tone="warn">low confidence</Badge>}
-              {e.speaker === "agent" && e.audio && (
-                <Badge tone={e.audio.simulated ? "sim" : "live"}>
-                  {e.audio.simulated ? "simulated audio (chime)" : `voice · ${e.audio.provider} ${e.audio.voice}`}
-                </Badge>
-              )}
+              {e.speaker === "agent" && e.audio && <Badge tone={audioBadge(e.audio).tone}>{audioBadge(e.audio).text}</Badge>}
               {e.speaker === "agent" && e.audio_error && <Badge tone="warn" title={e.audio_error.message}>text only</Badge>}
               {e.status && e.status !== "OK" && <Badge tone="warn">{e.status.replace(/_/g, " ").toLowerCase()}</Badge>}
               {e.latency && <span className="latency">{e.latency.total_ms} ms</span>}

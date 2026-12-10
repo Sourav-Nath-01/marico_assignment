@@ -23,7 +23,7 @@ from app.agent.provider import (
 )
 from app.agent.scripted_provider import ScriptedProvider, call, refuse, say
 from app.agent.settings import SETUP_INSTRUCTIONS, AgentSettings, credential_source, get_agent_settings
-from app.agent.tools import api_tool_definitions
+from app.agent.tools import MAX_STRICT_TOOLS, api_tool_definitions
 
 REQUEST = ProviderRequest(system="You are a test.", messages=[{"role": "user", "content": "hi"}],
                           tools=api_tool_definitions(), max_tokens=512)
@@ -80,7 +80,9 @@ def test_request_uses_auto_tool_choice_strict_tools_and_no_forced_choice():
     assert endpoint == "messages"                                 # refusal fallbacks are off by default
     assert "betas" not in kwargs and "fallbacks" not in kwargs
     assert kwargs["tool_choice"] == {"type": "auto"}
-    assert all(t["strict"] is True for t in kwargs["tools"]) and kwargs["tools"] == list(REQUEST.tools)
+    assert kwargs["tools"] == list(REQUEST.tools)
+    assert all(t["strict"] is bool(t["input_schema"]["properties"]) for t in kwargs["tools"])
+    assert sum(t["strict"] for t in kwargs["tools"]) <= MAX_STRICT_TOOLS
     assert kwargs["model"] == "claude-opus-5-5" and kwargs["max_tokens"] == 512
     assert kwargs["system"] == [{"type": "text", "text": "You are a test."}]
     assert kwargs["output_config"] == {"effort": "low"}
@@ -188,6 +190,16 @@ def test_sdk_errors_are_mapped(exc, code, retryable):
     with pytest.raises(ProviderError) as info:
         p.complete(REQUEST)
     assert info.value.code is code and info.value.retryable is retryable
+
+
+def test_a_rejected_request_logs_the_api_error_message(caplog):
+    body = {"type": "error", "error": {"type": "invalid_request_error", "message": "messages.2: bad field"}}
+    exc = anthropic.BadRequestError("error", response=httpx2.Response(400, request=HTTP_REQUEST), body=body)
+    p, _ = provider(exc)
+    with caplog.at_level("WARNING", logger="app.agent.provider"), pytest.raises(ProviderError):
+        p.complete(REQUEST)
+    assert "api_error_type=invalid_request_error" in caplog.text
+    assert "api_error_message='messages.2: bad field'" in caplog.text
 
 
 def test_the_real_client_is_built_without_any_request(monkeypatch):

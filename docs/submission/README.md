@@ -2,12 +2,10 @@
 
 This index maps each deliverable in the challenge brief (§5, A–E) to where it is answered.
 
-**Status (2026-12-09).** The prototype runs end to end in the browser, but in **SIMULATED** mode only:
+**Status (2026-12-10).** The prototype runs end to end in the browser in two modes:
 
-* The model replies are **scripted**, while the real agent loop, tools, guards and engines run on every turn.
-* Speech-to-text returns the script's next line. The recording is validated as audio but not transcribed.
-* Text-to-speech plays a **chime**; no voice is synthesised.
-* The live Anthropic and Sarvam integrations are built but tested only against fakes. **No live API request has been made.**
+* **SIMULATED**, used by every demo and needing no credentials. The model replies are **scripted**, while the real agent loop, tools, guards and engines run on every turn. Speech-to-text returns the script's next line (the recording is validated as audio but not transcribed), and text-to-speech plays a **chime**.
+* **LIVE**: Claude `claude-opus-5-5` with Sarvam Saaras and Bulbul. It was run with real credentials on 2026-12-10: six calls with a real microphone, 35 voice turns, three confirmed orders, and every provider request answered (`../voice_architecture.md` §9c). That is a small sample: recognition accuracy, Hinglish pronunciation, and latency and cost at volume are not measured.
 
 ## Deliverables
 

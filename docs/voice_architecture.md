@@ -7,14 +7,17 @@ tools and engines as the text channel, and the reply is spoken back. It is **not
 telephony**: there is no phone line, no dialler, no streaming audio and no full-duplex
 conversation. Text input works at every step, including after any audio failure.
 
-**Status (2026-12-09).**
+**Status (2026-12-10).**
 * **SIMULATED mode** (scripted model, speech-to-text and text-to-speech) has been tested
   end to end in a real browser with a fake microphone (`frontend/scripts/e2e.mjs`) and by
   the backend test suite.
-* **LIVE mode** (Anthropic Claude, Sarvam Saaras and Bulbul) is implemented against the
-  documented APIs and tested only against a **fake** Sarvam server and a scripted model.
-  No request has been made to Anthropic or Sarvam: no credentials were configured on the
-  build machine.
+* **LIVE mode** (Anthropic Claude, Sarvam Saaras and Bulbul) was run with real
+  credentials on 2026-12-10: six calls in Chrome with a real microphone, 35 voice turns,
+  three confirmed orders, and every Anthropic and Sarvam request answered (section 9c).
+  Before that, its code path had been run end to end only against fake providers
+  (section 9a).
+* Six calls are a small sample. Recognition accuracy across speakers and noise, Hinglish
+  pronunciation, and latency and cost at volume are **not** measured.
 
 ## 1. Request path
 
@@ -49,7 +52,7 @@ identical to the Phase 4 scenario runner's, apart from the generated order IDs.
 | Speech adapters | `backend/app/voice/sarvam.py`, `speech.py` | `SpeechToText` / `TextToSpeech` protocols; Sarvam REST client with timeouts, retries and error mapping |
 | Scripted speech | `backend/app/voice/scripted.py` | SIMULATED stand-ins, labelled as such |
 | Audio checks | `backend/app/voice/audio.py` | Content type, signature, WAV parsing, limits, silence |
-| Settings | `backend/app/voice/settings.py` | `SARVAM_*` / `MARICO_VOICE_*` variables, validated; key presence only |
+| Settings | `backend/app/settings.py`, `app/voice/settings.py`, `app/agent/settings.py`, `app/api/settings.py` | Every tunable variable, validated at startup, with every problem reported at once (`python -m app.settings`); key presence only |
 
 ## 2. Sessions and concurrency
 
@@ -60,8 +63,8 @@ identical to the Phase 4 scenario runner's, apart from the generated order IDs.
 * All SQLite work runs on one dedicated worker thread, because SQLite connections stay on
   the thread that opened them. Speech requests run on the request thread, so a slow
   provider does not hold the database.
-* At most 8 calls are active at once (429 `TOO_MANY_CALLS`). Idle calls are ended after 30
-  minutes.
+* At most 8 calls are active at once (429 `TOO_MANY_CALLS`; `MARICO_API_MAX_ACTIVE_CALLS`).
+  Idle calls are ended after 30 minutes (`MARICO_API_IDLE_TIMEOUT_SECONDS`).
 * **SIMULATED** calls each run on a private copy of the demo database, deleted when the
   call ends. Every scripted demo therefore starts from the same data and behaves exactly
   as tested.
@@ -125,7 +128,10 @@ The original transcript is shown and stored in the turn unchanged.
 ## 5. Audio formats and limits
 
 * **Recording (console):** Web Audio capture, resampled in the browser to 16 kHz mono
-  16-bit PCM WAV, which Sarvam recommends. It stops by itself at 25 s.
+  16-bit PCM WAV, which Sarvam recommends. It stops by itself 5 s before the server's
+  maximum duration, which `/health` reports (25 s by default). The page must be served
+  over HTTPS or from localhost, or the browser refuses the microphone. The console says so
+  instead of failing silently.
 * **Upload:** field `audio` (multipart), optional `language`. Accepted types are
   `audio/wav` (and its aliases), `audio/webm`, `audio/ogg`, `audio/mpeg` and `audio/mp4`.
   The bytes must match the declared type's signature.
@@ -160,6 +166,8 @@ The original transcript is shown and stored in the turn unchanged.
 | STT 429 | 503 `STT_RATE_LIMITED` | none (as above) |
 | STT 401/403 | 502 `STT_AUTHENTICATION` | none (as above) |
 | No Sarvam key (LIVE) | 409 `VOICE_INPUT_UNAVAILABLE` | voice input off; text works |
+| No Anthropic credential, or an unreadable SDK profile (LIVE) | 503 `LLM_NOT_CONFIGURED` at call start, with `fallback_mode: SIMULATED` | no call is started and no speech request is made; SIMULATED calls still work |
+| A scripted speech provider configured for a LIVE call | 500 `SIMULATED_PROVIDER_IN_LIVE_MODE` | the call is refused |
 | TTS failure of any kind | turn **succeeds**; `audio_error` set | reply shown as text |
 | LLM failure | turn succeeds with the Phase 4 safe reply | nothing changed; notice shown |
 
@@ -202,9 +210,111 @@ request made during a LIVE call blocks the next LIVE call to that retailer.
 | Cost | none | paid per request |
 
 Every provider is labelled SIMULATED, LIVE, UNAVAILABLE or OFF in the API and the
-console. Simulated output is never presented as provider output. Automated tests make no
-paid requests. `tests/test_live_providers.py` runs only with `MARICO_RUN_LIVE_TESTS=1`
-and keys present.
+console, and the label comes from the provider object itself, not from the call mode.
+Simulated output is never presented as provider output:
+* a scripted transcript is marked "simulated STT · demo script line (not recognised)";
+* the chime is marked "simulated chime — not speech".
+
+**Mode separation:**
+* A LIVE call never falls back to a scripted model or to scripted speech.
+* Without a credential the call is refused (503 `LLM_NOT_CONFIGURED`), and the console
+  offers SIMULATED or text.
+* If Saaras fails, the turn fails with an error and the console offers text. No script
+  line is substituted.
+* `tests/test_live_voice_path.py` checks each of these.
+
+Automated tests make no paid requests. `tests/test_live_providers.py` runs only with
+`MARICO_RUN_LIVE_TESTS=1` and keys present.
+
+### 9a. What has been verified, and how
+
+| Path | How it was checked | What it proves | What it does not prove |
+|---|---|---|---|
+| SIMULATED, browser | `frontend/scripts/e2e.mjs`: headless Chrome, fake microphone, all 13 demos (2026-12-09; screenshots in `docs/screenshots/`) | console, recording, upload, orchestrator, tools, orders, playback | recognition or synthesis (none happens) |
+| LIVE adapters and SDK, API level | `backend/tests/test_live_voice_path.py`: the real `anthropic` SDK over a mock HTTP transport and the real Sarvam adapter against a fake server, D01 voiced for five turns | request construction, including the Bearer credential, model, prompt caching, effort, strict tools and multipart STT fields; the transcript taken from the STT response; the reply audio taken from the TTS response; order invariants; no audio, transcript or key in logs; DNC before any request; no scripted fallback | that Anthropic or Sarvam accept these requests |
+| LIVE, browser | `frontend/scripts/e2e_live_fake.mjs` with `backend/tests/fake_provider_server.py`: the API in LIVE mode, base URLs pointed at a local fake, Chrome's fake microphone | five recorded WAVs (16 kHz, about 1.5 s, non-silent) reached the STT endpoint; 14 model requests; six reply WAVs played in the page; the order was confirmed (₹3,520) | the fake answers with the demo script's next line and a tone. **No speech was recognised and no voice was synthesised** |
+| LIVE, real providers | six calls with real credentials and a real microphone, 2026-12-10 (section 9c) | Saaras transcribed real speech, Claude answered through the tools, Bulbul synthesised the replies, three orders were confirmed | accuracy, voice quality and cost at volume; Hinglish pronunciation; the surprise scenarios not exercised in that run |
+
+### 9b. Verifying LIVE voice with real credentials
+
+Run this on a machine where you are allowed to spend on both providers. Each turn makes one
+Saaras request, one or more Claude requests (up to five in the fake D01 run) and one
+Bulbul request.
+
+1. Set `ANTHROPIC_API_KEY` (or run `ant auth login`) and `SARVAM_API_KEY` in your shell,
+   not in a file in the repository, and set `MARICO_LIVE_MODE=1`.
+2. Run `python -m app.settings` from `backend/`. It must list no problems and show both
+   credentials as present. It prints presence only, never the keys.
+3. Start the API (`python -m app.api.server`) and open the console on `http://127.0.0.1:8000`
+   (localhost, so the microphone is allowed). The header must read *Live LLM ready* and
+   *Live voice ready*.
+4. Choose *Live*, pick a test retailer such as R039 and start the call. Never call a real
+   retailer's number; this console does not dial anyone.
+5. Speak a real order, for example "Parachute 500 ml, bees piece". Check each of these:
+   * the retailer bubble is badged *recognised by sarvam saaras:v4*;
+   * the text is what you said;
+   * the agent's reply is audible speech, badged *spoken · sarvam bulbul:v3*;
+   * the provider badges all read LIVE.
+6. Continue to a read-back and say "haan, confirm". The order panel must show the order as
+   confirmed.
+7. Repeat once in English and once in Hinglish. Then try a non-supported language with
+   *Auto*: it must be refused without being passed to the agent.
+
+LIVE voice can be described as working only after steps 5 and 6 have been seen and heard.
+
+### 9c. Live run with real credentials, 2026-12-10
+
+Six calls were made in Chrome on `http://127.0.0.1:8000` with a real microphone,
+`MARICO_LIVE_MODE=1`, `claude-opus-5-5` (effort `low`), Saaras v4 and Bulbul v3 (voice
+`shubh`), on a temporary copy of the database (`MARICO_API_PERSIST=0`). The figures come
+from the server log and `GET /api/metrics/latency` of that run. The log holds request IDs,
+tool result codes and token counts; it holds no transcript, audio or key. It shows every
+step on the server; that the replies were heard is the tester's observation, which a log
+cannot record.
+
+| Call | Retailer, language | Voice turns | Claude requests | Outcome | What it exercised |
+|---|---|---|---|---|---|
+| 1 | R039, Hindi | 6 | 14 | `ORDER_CONFIRMED` | identity, permission, recommendations, offer accepted, cross-sell declined, read-back, confirmation |
+| 2 | R039, Hindi | 11 | 23 | `ORDER_CONFIRMED` | an ambiguous product name (`AMBIGUOUS`) and an unclear quantity (`QUANTITY_UNCLEAR`), both resolved by asking; two order lines |
+| 3 | R039, Hindi | 10 | 22 | `ORDER_CONFIRMED` | a product not in the catalogue (`NOT_FOUND`) and a quantity change (`LINE_UPDATED`) |
+| 4 | R039, Hindi | 4 | 9 | `DO_NOT_CALL_REQUESTED` | a complaint recorded and escalated, then a do-not-call request |
+| 5 | R005, English | 4 | 7 | `ESCALATED` | a complaint recorded and escalated |
+| 6 | R005, English | 0 | 0 | `ENDED_WITHOUT_CLOSING` | ended before the first turn |
+
+* **Provider requests.** 35 Saaras requests, 41 Bulbul requests (35 replies and 6
+  openings) and 75 Claude requests, all HTTP 200 at the first attempt. No fallback reply
+  was used, and every response was served by `claude-opus-5-5`.
+* **One tool call refused.** In call 4, after the do-not-call request, the model also
+  called `end_call`, which is not allowed in the `DO_NOT_CALL` state
+  (`TOOL_NOT_ALLOWED_IN_STATE`). The call still ended with the do-not-call outcome.
+* **Latency per voice turn** (35 turns):
+
+  | Stage | p50 | p95 |
+  |---|---|---|
+  | Speech-to-text | 465 ms | 1,022 ms |
+  | Model (all requests of the turn) | 4,338 ms | 7,429 ms |
+  | Text-to-speech | 5,376 ms | 9,655 ms |
+  | Whole turn, server side | 11,386 ms | 15,438 ms |
+
+  A single Claude request took 2,006 ms at p50 (maximum 9,756 ms). Text-to-speech is the
+  largest stage.
+* **Tokens** (the `usage` of all 75 responses): 836,017 read from the prompt cache,
+  72,183 written to it, 150 uncached input and 7,421 output. 92.0% of all input was read
+  from the cache. At the prices in `submission/D_business_impact.md` §5 that is about
+  US$0.68 (₹63) for the five calls with turns: an estimate from logged usage, not a
+  billed amount.
+* **Problems the first live attempts found.**
+  * Every Claude request was rejected with HTTP 400 because the account had no credit.
+    The console showed only `BAD_REQUEST`; the log now records the API's own error type
+    and message (`app/agent/anthropic_provider.py`).
+  * The request marked all 25 tools `strict`, above the API's documented limit of 20
+    strict tools per request. Only the 19 tools that take arguments are strict now
+    (`app/agent/tools.py`; `tests/test_agent_tools.py` checks the limits). Whether this
+    alone would have caused a rejection was not observed, because the credit check
+    answered first.
+* **Not shown by this run.** Recognition accuracy, voice quality, Hinglish, the surprise
+  scenarios it did not exercise (a Hindi-to-English switch, an out-of-stock product,
+  "boxes", a refusal with a callback), and behaviour at volume.
 
 ## 10. Latency
 
@@ -216,8 +326,9 @@ measurements. SIMULATED timings measure only the backend's own overhead.
 **Measured, SIMULATED, 2026-12-09:** the HTTP benchmark covered all 30 scenarios (the ten
 demos alternating voice and text), 145 turns in total. Server-side `total_ms` was p50
 13 ms and p95 38 ms. HTTP round trips were p50 18 ms and p95 44 ms for text (121 turns),
-and p50 24 ms and p95 51 ms for voice (24 turns). LIVE latency (network, Saaras, Claude,
-Bulbul) has **not been measured**; it will dominate these numbers.
+and p50 24 ms and p95 51 ms for voice (24 turns). **Measured, LIVE, 2026-12-10:** 35 voice
+turns with real Saaras, Claude and Bulbul took p50 11.4 s and p95 15.4 s per turn on the
+server, mostly text-to-speech and the model (section 9c).
 
 ## 11. This demo vs production telephony
 
@@ -238,8 +349,8 @@ The agent, tools, engines and call records would not change. Only the channel in
 ## 12. Known limitations
 
 * LIVE mode has not been run against the real Anthropic or Sarvam APIs. The request and
-  response shapes follow the providers' documentation (read 2026-12-08) and have been
-  tested only against fakes.
+  response shapes follow the providers' documentation (read 2026-12-08) and the installed
+  SDK. They have been tested only against fakes, including one browser run (section 9a).
 * Saaras gives no transcript confidence. With a fixed language the low-confidence guard
   cannot trigger, and the domain checks are the guard.
 * Hinglish replies are voiced with the Hindi voice. Pronunciation of romanised Hindi has

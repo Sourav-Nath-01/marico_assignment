@@ -49,17 +49,55 @@ log = logging.getLogger("app.agent.provider")
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 
+def anthropic_credential_resolvable() -> bool:
+    """Whether the Anthropic SDK can resolve any credential: an environment variable, a named
+    profile or the ``ant auth login`` profile on disk. The SDK resolves it when a client is
+    built; no request is sent and no value is read into application code."""
+    try:
+        import anthropic
+
+        client = anthropic.Anthropic(max_retries=0)
+    except Exception:  # noqa: BLE001 - an unusable configuration is simply "not resolvable"
+        return False
+    try:
+        return bool(client.api_key or client.auth_token) or client.credentials is not None
+    finally:
+        client.close()
+
+
 class AnthropicProvider:
     name = "anthropic"
+    simulated = False
 
     def __init__(self, settings: AgentSettings, client: Any = None) -> None:
         self._settings = settings
         self.model: str | None = settings.model
+        self.configuration_problem: str | None = None
         if client is None:
             import anthropic   # imported lazily: tests and the scripted mode never need it
 
-            client = anthropic.Anthropic(timeout=settings.timeout_seconds, max_retries=settings.max_retries)
+            try:
+                client = anthropic.Anthropic(timeout=settings.timeout_seconds, max_retries=settings.max_retries)
+            except anthropic.AnthropicError as exc:
+                # e.g. ANTHROPIC_CONFIG_DIR or ANTHROPIC_PROFILE names a profile that does not exist.
+                # The SDK's message names files and variables, never a credential value.
+                self.configuration_problem = f"{type(exc).__name__}: {exc}"
+                log.warning("anthropic client not configured: %s", type(exc).__name__)
         self._client = client
+
+    def credential_available(self) -> bool:
+        """Whether the SDK resolved a credential (API key, auth token or ``ant auth login`` profile).
+
+        The SDK resolves it when the client is built, so nothing is sent to find out. A client
+        that does not expose these attributes (a test double) is assumed to be configured.
+        """
+        if self._client is None:
+            return False
+        attributes = ("api_key", "auth_token", "credentials")
+        if not any(hasattr(self._client, a) for a in attributes):
+            return True
+        return any(getattr(self._client, a, None) for a in ("api_key", "auth_token")) or \
+            getattr(self._client, "credentials", None) is not None
 
     def request_kwargs(self, request: ProviderRequest) -> dict[str, Any]:
         kwargs: dict[str, Any] = {
@@ -81,6 +119,9 @@ class AnthropicProvider:
     def complete(self, request: ProviderRequest) -> ProviderResponse:
         import anthropic
 
+        if self._client is None:
+            raise ProviderError(ProviderErrorCode.NOT_CONFIGURED,
+                                "the Anthropic client could not be configured; no request was sent")
         kwargs = self.request_kwargs(request)
         started = time.monotonic()
         endpoint = self._client.beta.messages if self._settings.refusal_fallbacks else self._client.messages
@@ -162,9 +203,22 @@ def _sum_attempts(iterations: list[Any]) -> ProviderUsage:
                          cache_creation_input_tokens=total("cache_creation_input_tokens"))
 
 
+def _api_error_detail(exc: Any) -> tuple[str | None, str | None]:
+    """The API's own error type and message from the response body, e.g. which request field it
+    rejected. The API never echoes the credential; the message is capped at 300 characters."""
+    body = getattr(exc, "body", None)
+    error = body.get("error") if isinstance(body, dict) else None
+    if not isinstance(error, dict):
+        return None, None
+    kind, text = error.get("type"), error.get("message")
+    return (kind if isinstance(kind, str) else None), (text[:300] if isinstance(text, str) else None)
+
+
 def _status_error(code: ProviderErrorCode, message: str, exc: Any) -> ProviderError:
     request_id = getattr(exc, "request_id", None)
     status = getattr(exc, "status_code", None)
-    log.warning("llm error code=%s status=%s request_id=%s", code.value, status, request_id)
+    api_type, api_message = _api_error_detail(exc)
+    log.warning("llm error code=%s status=%s request_id=%s api_error_type=%s api_error_message=%r",
+                code.value, status, request_id, api_type, api_message)
     return ProviderError(code, f"{message} (HTTP {status})" if status else message,
                          request_id=request_id, status_code=status)

@@ -2,6 +2,12 @@
 
 export type Mode = "SIMULATED" | "LIVE";
 
+export interface ProviderReadiness {
+  ready: boolean;
+  provider: string;
+  model: string;
+}
+
 export interface Health {
   status: string;
   voice: string;
@@ -11,9 +17,12 @@ export interface Health {
       available: boolean;
       enabled_by: string;
       anthropic_credential_in_environment: boolean;
+      anthropic_credential_resolvable?: boolean;
       sarvam_api_key_configured: boolean;
+      providers?: { llm: ProviderReadiness; stt: ProviderReadiness; tts: ProviderReadiness };
     };
   };
+  voice_limits?: { max_audio_seconds: number; min_audio_seconds: number; max_audio_bytes: number };
 }
 
 export interface Retailer {

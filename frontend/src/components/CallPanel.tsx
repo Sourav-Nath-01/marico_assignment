@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import type { CallState, DemoScenario, ErrorBody, Health, Mode, Retailer } from "../api";
+import type { AgentAudio, CallState, DemoScenario, ErrorBody, Health, Mode, Retailer } from "../api";
+import { errorTitle, phaseLabel, providerBadge, type LiveReadiness } from "../status";
 import { Badge, Card, humanise } from "./ui";
 
 interface Props {
@@ -15,6 +16,11 @@ interface Props {
   recording: boolean;
   recordSeconds: number;
   speaking: boolean;
+  readiness: LiveReadiness;
+  recordLimit: number;
+  voiceTurn: boolean;
+  lastAudio: AgentAudio | null;
+  onReplay: () => void;
   sttLanguage: string;
   onSttLanguage: (language: string) => void;
   error: ErrorBody | null;
@@ -31,7 +37,7 @@ const STT_LANGUAGES = ["Hindi", "English", "Hinglish", "Auto"];
 
 export function CallPanel(p: Props) {
   const live = p.mode === "LIVE";
-  const liveAvailable = p.health?.modes.LIVE.available ?? false;
+  const liveAvailable = p.readiness.offered;
   const inCall = p.call?.status === "IN_PROGRESS";
   const [draft, setDraft] = useState("");
   const nextLine = p.call?.script?.next_line ?? null;
@@ -40,7 +46,7 @@ export function CallPanel(p: Props) {
   const stt = p.call?.providers.find((x) => x.role === "stt");
   const voiceInput = inCall && stt !== undefined && stt.provider !== null;
   const canStart =
-    !inCall && p.retailer !== null && !p.busy && (live ? liveAvailable : p.scenario !== null || p.retailer.do_not_call);
+    !inCall && p.retailer !== null && !p.busy && (live ? p.readiness.canStart : p.scenario !== null || p.retailer.do_not_call);
 
   return (
     <Card
@@ -63,7 +69,7 @@ export function CallPanel(p: Props) {
             aria-checked={live}
             className={live ? "on" : ""}
             disabled={inCall || !liveAvailable}
-            title={liveAvailable ? "Real Anthropic and Sarvam requests (paid)" : "Set MARICO_LIVE_MODE=1 and credentials, then restart the API"}
+            title={liveAvailable ? "Real Anthropic and Sarvam requests (paid)" : p.readiness.problems.join(" ")}
             onClick={() => p.onMode("LIVE")}
           >
             Live
@@ -93,6 +99,14 @@ export function CallPanel(p: Props) {
         </label>
       </div>
 
+      {live && !inCall && p.readiness.problems.length > 0 && (
+        <ul className="notices readiness" aria-label="Live provider configuration">
+          {p.readiness.problems.map((problem) => (
+            <li key={problem}>{problem}</li>
+          ))}
+        </ul>
+      )}
+
       <div className="call-actions">
         {!inCall ? (
           <button className="primary" disabled={!canStart} onClick={p.onStart}>
@@ -111,7 +125,7 @@ export function CallPanel(p: Props) {
           title={voiceInput ? "Click to start speaking; click again to send" : stt?.detail ?? "Start a call first"}
         >
           <span className="mic-dot" />
-          {p.recording ? `Stop & send (${p.recordSeconds.toFixed(0)} s)` : "Speak"}
+          {p.recording ? `Stop & send (${p.recordSeconds.toFixed(0)} s)` : live ? "Speak" : "Speak (simulated STT)"}
         </button>
         <select value={p.sttLanguage} onChange={(e) => p.onSttLanguage(e.target.value)} aria-label="Speech language" disabled={p.recording}>
           {STT_LANGUAGES.map((l) => (
@@ -120,16 +134,21 @@ export function CallPanel(p: Props) {
             </option>
           ))}
         </select>
-        <div className={`speaking ${p.speaking ? "on" : ""}`} aria-live="polite">
+        <div className={`speaking ${p.speaking ? "on" : ""}`} aria-live="polite" data-busy={p.busy ?? ""} data-recording={p.recording ? "1" : ""}>
           <span className="bars">
             <i />
             <i />
             <i />
           </span>
-          {p.speaking ? "Agent speaking" : p.busy === "turn" ? "Agent thinking…" : "Agent idle"}
+          {phaseLabel({ recording: p.recording, seconds: p.recordSeconds, limit: p.recordLimit, busy: p.busy, speaking: p.speaking, live, voiceTurn: p.voiceTurn })}
           {p.speaking && (
             <button className="link" onClick={p.onStopPlayback}>
               Stop
+            </button>
+          )}
+          {!p.speaking && !p.recording && p.busy === null && p.lastAudio && (
+            <button className="link" onClick={p.onReplay} title={p.lastAudio.simulated ? "A chime stands in for speech in simulated mode" : "Play the agent's last spoken reply again"}>
+              {p.lastAudio.simulated ? "Replay chime" : "Replay reply"}
             </button>
           )}
         </div>
@@ -137,12 +156,14 @@ export function CallPanel(p: Props) {
 
       {p.call && (
         <div className="providers">
-          {p.call.providers.map((x) => (
-            <Badge key={x.role} tone={x.label === "LIVE" ? "live" : x.label === "SIMULATED" ? "sim" : "warn"} title={x.detail}>
-              {x.role.toUpperCase()}: {x.label}
-              {x.model ? ` · ${x.model}` : ""}
-            </Badge>
-          ))}
+          {p.call.providers.map((x) => {
+            const b = providerBadge(x);
+            return (
+              <Badge key={x.role} tone={b.tone} title={b.title}>
+                {b.text}
+              </Badge>
+            );
+          })}
           {p.call.conversation.state && <Badge tone="info">State: {humanise(p.call.conversation.state)}</Badge>}
           {p.call.conversation.language && <Badge tone="info">Language: {p.call.conversation.language}</Badge>}
         </div>
@@ -150,7 +171,7 @@ export function CallPanel(p: Props) {
 
       {p.error && (
         <div className="alert" role="alert">
-          <strong>{p.error.code}</strong> {p.error.message}
+          <strong>{errorTitle(p.error)}:</strong> {p.error.message} <span className="muted">({p.error.code})</span>
           {p.error.text_fallback && <span className="hint"> The call is unchanged — continue by text below.</span>}
           {typeof p.error.details?.expected === "string" && (
             <span className="hint"> Next scripted line: “{p.error.details.expected as string}”</span>

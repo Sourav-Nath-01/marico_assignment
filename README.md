@@ -11,10 +11,17 @@ deliverables A–E are indexed in **`docs/submission/README.md`**. Telephony, a
 dialler, real distributor integration and campaign execution are not built; confirmed
 orders go to a mock OMS only.
 
-Every agent conversation in this repository has been run **SIMULATED**: scripted model,
-speech-to-text and text-to-speech responses through the real backend. No live Anthropic
-or Sarvam request has been made, because no credentials were configured on the build
-machine. LIVE mode is implemented, and tested only against fakes.
+The demos run **SIMULATED**: scripted model, speech-to-text and text-to-speech responses
+through the real backend, with no credentials and no paid requests. **LIVE mode has also
+been run with real credentials** (2026-12-10): six calls in Chrome with a real microphone.
+Sarvam Saaras transcribed the retailer, Claude (`claude-opus-5-5`) answered through the
+tools, and Sarvam Bulbul spoke the replies. Three orders were confirmed and every provider
+request succeeded. Six calls are a small sample: `docs/voice_architecture.md` §9a-9c says
+what was verified and what was not.
+
+No model has been trained, fine-tuned or loaded from weights. There are no checkpoints
+in this repository. Recommendations come from deterministic, documented formulas; the
+only learned models used are the hosted providers above (`docs/submission/E_ai_ml_strategy.md`).
 
 ## Layout
 
@@ -24,6 +31,7 @@ Marico_Candidate_Challenge (002).docx    challenge brief (read-only input)
 backend/
   pyproject.toml
   app/config.py                          settings (paths, snapshot and business dates)
+  app/settings.py                        every setting, validated at once; `python -m app.settings`
   app/domain/models.py                   immutable domain models + pack-size parsing + order value
   app/data/schema.sql                    SQLite reference-data schema (STRICT tables, keys, constraints)
   app/data/schema_orders.sql             order tables + integrity triggers
@@ -53,21 +61,22 @@ backend/
   app/agent/                             Phase 4 conversational agent:
     orchestrator.py                      CallAgent: call lifecycle, manual tool loop, output guards, failures
     conversation_state.py, session.py    state machine (enforced in code) and trusted per-call state
-    tools.py, tool_registry.py           25 strict tool schemas; the only path from the model to the engines
+    tools.py, tool_registry.py           25 tool schemas (19 strict); the only path from the model to the engines
     guards.py, language.py, responses.py deterministic classifiers, output guards, language detection, fixed texts
     provider.py, anthropic_provider.py,  LLMProvider protocol, Claude Messages API provider, scripted provider
-    scripted_provider.py, settings.py    + agent settings and credential presence check
+    scripted_provider.py, settings.py    + validated agent settings and credential checks
     prompts/system_prompt.md             system prompt
     scenarios.py, demo.py                scenario library and runner (SIMULATED / REAL LLM); terminal demo
   app/api/                               Phase 5 demo API (FastAPI):
-    app.py, server.py                    routes (no SQL) and `python -m app.api.server`
+    app.py, server.py, settings.py       routes (no SQL), `python -m app.api.server`, API settings
     calls.py, state.py, schemas.py       call sessions, audio-turn flow, the console's state view, request models
     demos.py                             the featured demo calls (Phase 5 D01 / D02, Phase 6 callback demo D03)
   app/voice/                             speech: Sarvam Saaras / Bulbul adapters, scripted stand-ins,
                                          audio validation, voice settings
   tests/                                 pytest suite
   var/marico.db                          generated database (git-ignored)
-frontend/                                React + Vite + TypeScript console (src/), browser e2e script (scripts/)
+frontend/                                React + Vite + TypeScript console (src/), browser e2e scripts (scripts/:
+                                         e2e.mjs SIMULATED; e2e_live_fake.mjs LIVE path against fakes)
 .env.example                             every setting, no credentials
 docs/
   architecture_decisions.md
@@ -135,13 +144,11 @@ the loader command. Open http://127.0.0.1:5173 and pick one of the 13
 featured demo calls. To run a single process
 instead, run `npm run build` in `frontend/`; the API then also serves the console at
 http://127.0.0.1:8000/. `docs/demo_guide.md` walks through every demo. Frontend checks:
-`npm run build` (type-check and bundle), `npm test` (unit tests), and `npm run e2e`
-(Chrome or Chromium, from `CHROME_PATH`, with a fake microphone plays demos 1-10 and saves
-screenshots; both servers must be running).
-Demos 11-13 (recommendation, cross-sell, declined order with an agreed callback) were added
-in Phase 6 and are covered by the API tests, not by the browser run. The same holds for the
-Phase 6 console additions: the structured order record in the Order panel, the
-calling-window badge, and the history line in D01/D02. The screenshots predate them.
+`npm run build` (type-check and bundle), `npm test` (unit tests), and `npm run e2e`.
+The last uses Chrome or Chromium (from `CHROME_PATH`) with a fake microphone to play all 13
+demos in SIMULATED mode and save the screenshots listed in `docs/demo_guide.md` §4. Both
+servers must be running. The screenshots were refreshed on 2026-12-09 from the current
+console.
 
 **Voice is turn-based**, which is not telephony. The retailer presses *Speak*, says one
 utterance (at most 30 s) and presses *Stop & send*. The audio is transcribed, the Phase 4
@@ -155,10 +162,17 @@ streaming speech, voice-activity detection, full duplex and DND registry scrubbi
 | **SIMULATED** (default) | scripted responses | the script's next line; the recording is validated, not transcribed | a chime, no voice | nothing |
 | **LIVE** (paid) | Anthropic (`MARICO_AGENT_MODEL`) | Sarvam Saaras v4 | Sarvam Bulbul v3 | `MARICO_LIVE_MODE=1`, `ant auth login` or `ANTHROPIC_API_KEY`, `SARVAM_API_KEY` |
 
-Every provider is labelled SIMULATED or LIVE in the API and the console. The server and
-`/health` report whether each credential is present, never its value. Copy `.env.example`
-for the full list of settings. The live provider tests (`tests/test_live_providers.py`)
-run only with `MARICO_RUN_LIVE_TESTS=1` and keys set.
+Every provider is labelled SIMULATED or LIVE in the API and the console. A scripted
+transcript is marked "not recognised" and the chime "not speech". The server and
+`/health` report whether each credential is present, never its value.
+
+A LIVE call never falls back to scripted providers:
+* without an Anthropic credential it is refused (`LLM_NOT_CONFIGURED`), and SIMULATED is
+  offered instead;
+* a speech-to-text failure is reported as an error, with text offered.
+
+Copy `.env.example` for the full list of settings. The live provider tests
+(`tests/test_live_providers.py`) run only with `MARICO_RUN_LIVE_TESTS=1` and keys set.
 
 **Voice languages: Hindi, English and Hinglish** (Hindi speech transcribed in Latin
 script; replies use the Hindi voice). *Auto* detection is accepted only when it detects
@@ -173,7 +187,8 @@ cannot confirm an order. None of this has been observed with a live model. Voice
 for these languages is **not claimed**.
 
 **Known limitations.**
-* LIVE mode has not been run against the real providers.
+* LIVE mode has not been run against the real providers. Its browser path has been run
+  against local fakes only.
 * Sarvam returns no transcript confidence, so the low-confidence guard works only under
   *Auto* detection (language probability) or for empty transcripts. In all other cases
   the domain checks (SKU resolution, quantity, stock, read-back and confirmation) are
@@ -230,8 +245,19 @@ fallback was used (`docs/conversation_design.md` §12).
 | `MARICO_LIVE_MODE` | `0` | `1` offers LIVE calls in the demo API (paid providers) |
 | `MARICO_API_HOST` / `MARICO_API_PORT` | `127.0.0.1` / `8000` | Demo API address |
 | `MARICO_API_PERSIST` | `0` | `1`: LIVE calls write to the working database instead of a temporary copy |
+| `MARICO_API_MAX_ACTIVE_CALLS` / `MARICO_API_IDLE_TIMEOUT_SECONDS` | `8` / `1800` | Concurrent calls; idle time before a call is ended |
+| `MARICO_API_CORS_ORIGINS` | local console origins | Comma-separated `http(s)://` origins |
 | `SARVAM_API_KEY` | | Sarvam key for LIVE speech (presence is reported, never the value) |
 | `SARVAM_*`, `MARICO_VOICE_*` | | Speech models, voice, timeouts, retries and recording limits: `.env.example` |
+
+Every value is validated at startup. An invalid value (an unknown model ID pattern, an
+out-of-range timeout, a non-0/1 flag) stops the server with a message that names the
+variable, and all problems are listed at once. `python -m app.settings` (from `backend/`)
+checks the configuration and prints every setting and whether each credential is present,
+never a key. Safety rules are not settings: do-not-call, stock checks, the read-back and
+explicit confirmation, and the voice-language restrictions cannot be switched off by
+configuration. (The calling window is shown but not enforced in the demo console; a
+production scheduler would enforce it.)
 
 `docs/data_audit.*` are generated with the default dates; a test checks they are current.
 

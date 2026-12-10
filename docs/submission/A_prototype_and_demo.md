@@ -8,7 +8,7 @@
 | Model replies in the demos | **Scripted.** The real agent loop, tools, guards and engines run on every turn, but each model response is read from a script. |
 | Speech-to-text in the demos | **Scripted transcription.** Your recording is checked as real audio (format, length, silence) and then discarded. The "transcript" is the script's next line. What you say does not matter. |
 | Text-to-speech in the demos | **A two-note chime.** No voice is synthesised. |
-| Live Anthropic and Sarvam providers | Built and tested against fakes only. **No live request has been made**: no credentials were available on the build machine. |
+| Live Anthropic and Sarvam providers | **Run with real credentials on 2026-12-10**: six calls in Chrome with a real microphone, 35 voice turns, three confirmed orders, every provider request answered (`../voice_architecture.md` §9c). Also tested against fakes, at the API level with the real SDK and adapters and once in a browser. A LIVE call never falls back to scripted providers; without credentials it is refused. Six calls are a small sample, not a measurement of accuracy or cost. |
 | Languages | Voice: Hindi, English and Hinglish. Order read-back and confirmation: English, Hindi and Hinglish. Every other dataset language is refused for read-back and confirmation (`READBACK_LANGUAGE_UNSUPPORTED`), never silently replaced. |
 
 Everything below runs with **no credentials and no paid requests**.
@@ -121,15 +121,23 @@ From `backend/`, with `env -u PYTHONPATH` if needed:
 ```
 
 * `tests/test_api_demos.py` plays every scripted scenario through the API three ways: by text, fully by voice, and mixed. It checks that each run matches the Phase 4 scenario runner, apart from generated order IDs.
-* A browser run (`frontend/scripts/e2e.mjs`) played demos 1–10 in Chrome with a fake microphone, recording and uploading WAV turns and playing the chime replies. See `docs/screenshots/`.
-* Demos 11–13 were added after that run. They are **API-tested** (text, voice and mixed), not rehearsed in a browser.
-* The Phase 6 console changes also post-date that run and its screenshots: the structured order record, the calling-window badge, and the history line in D01 and D02. They are covered by backend tests, frontend unit tests and the type-checked build, not by a browser run. The screenshots in `docs/screenshots/` therefore do not show them.
+* A browser run (`frontend/scripts/e2e.mjs`, 2026-12-09) played **all 13 demos** in Chrome, SIMULATED, on the current console:
+  * a fake microphone recorded the voice turns, which were uploaded as WAV;
+  * every demo reached its expected outcome, with no console errors;
+  * replies played as the labelled chime.
+* `docs/screenshots/` holds the screenshots from that run, listed in `docs/demo_guide.md` §4: the dashboard, a confirmed order, the structured order record with *PENDING* outbox status, a recommendation, a cross-sell, two callbacks, do-not-call and the other demos.
+* The LIVE code path was run once in a browser against local fake providers (`frontend/scripts/e2e_live_fake.mjs`):
+  * Five microphone recordings reached the speech-to-text endpoint.
+  * The model was called through the real SDK.
+  * Six reply WAVs were played.
+  * The order was confirmed.
+  * The fakes return script lines and a tone, so this run shows wiring, not recognition or speech (`docs/voice_architecture.md` §9a).
 
 ---
 
 ## 6. Not demonstrated
 
-* A live model, speech recognition or a synthesised voice.
+* Live mode beyond six test calls (`docs/voice_architecture.md` §9c). Recognition accuracy, voice quality, Hinglish pronunciation, and latency and cost at volume are not measured. The surprise scenarios were rehearsed SIMULATED; in LIVE mode only the complaint, the ambiguous product and the quantity change came up.
 * Phone calls (this is browser turn-based voice) or barge-in during real speech.
 * Regional-language order confirmation.
 * A real distributor OMS, or delivery of any kind from the console. The structured order record is written to the outbox and displayed, but never sent. The mock delivery path (outage, retry, lost acknowledgement, deduplication) runs in `python -m app.services.order_demo`.

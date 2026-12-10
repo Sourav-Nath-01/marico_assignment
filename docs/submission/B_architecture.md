@@ -11,7 +11,7 @@ Every statement carries one of these labels:
 | Label | Meaning |
 |---|---|
 | **TESTED (SIMULATED)** | Built, and exercised by automated tests and the browser run with scripted model and speech providers. |
-| **BUILT, NOT RUN LIVE** | Built against the provider's documented API and tested only against fakes. No request has been made to Anthropic or Sarvam. |
+| **RUN LIVE (6 calls)** | Run with real Anthropic and Sarvam credentials on six test calls, 2026-12-10 (`voice_architecture.md` §9c), and tested against fakes. Not measured at volume. |
 | **PROPOSED** | Not built and not load-tested: design only. |
 
 The detailed engineering documents remain the reference:
@@ -33,17 +33,19 @@ The detailed engineering documents remain the reference:
 | Data | Python 3.12, SQLite (STRICT tables, foreign keys, integrity triggers, schema v5), loaded from the workbook by a strict, idempotent loader | TESTED |
 | Business logic | Pure Python domain modules with immutable Pydantic models. Covers due-ness, recommendations, SKU resolution, quantity, stock, pricing, alternatives and cross-sell | TESTED |
 | Orders | `OrderService`: cart, deterministic read-back, two-key confirmation, atomic reservation, idempotency, transactional outbox, mock distributor OMS | TESTED |
-| Agent | `CallAgent` (`app/agent/`), a manual tool loop over 25 strict tools. It has a state machine enforced in code, deterministic guards, and Anthropic Messages API and scripted providers | TESTED (SIMULATED); Anthropic provider BUILT, NOT RUN LIVE |
-| Speech | `SpeechToText` and `TextToSpeech` protocols, with Sarvam Saaras v4 and Bulbul v3 adapters and scripted stand-ins | Scripted: TESTED. Sarvam: BUILT, NOT RUN LIVE |
+| Agent | `CallAgent` (`app/agent/`), a manual tool loop over 25 tools (19 strict). It has a state machine enforced in code, deterministic guards, and Anthropic Messages API and scripted providers | TESTED (SIMULATED); Anthropic provider RUN LIVE (6 calls) |
+| Speech | `SpeechToText` and `TextToSpeech` protocols, with Sarvam Saaras v4 and Bulbul v3 adapters and scripted stand-ins | Scripted: TESTED. Sarvam: RUN LIVE (6 calls) |
 | API | FastAPI with a `CallManager` (per-call lock, one SQLite worker thread) and per-stage latency metrics | TESTED |
 | Console | React, Vite and TypeScript. Turn-based voice: one recorded utterance per turn as 16 kHz WAV | TESTED (SIMULATED) in Chrome with a fake microphone |
-| Default model | `claude-opus-5-5`, effort `low`. Automatic prompt caching of the growing prefix is enabled by default through `MARICO_AGENT_PROMPT_CACHING` (default 1). It uses top-level `cache_control` with the 5-minute TTL and no explicit breakpoints. Setting the variable to 0 disables it through configuration | BUILT, NOT RUN LIVE |
+| Default model | `claude-opus-5-5`, effort `low`. Automatic prompt caching of the growing prefix is enabled by default through `MARICO_AGENT_PROMPT_CACHING` (default 1). It uses top-level `cache_control` with the 5-minute TTL and no explicit breakpoints. Setting the variable to 0 disables it through configuration | RUN LIVE (6 calls): 92.0% of all input tokens were read from the cache over 75 requests |
 
 **What the prototype is not.** These limits apply to everything in Part 1:
 
 * **Recommendations are rule-based, not machine learning.** Due-ness, ranking, quantity and cross-sell are deterministic formulas over the workbook (`business_logic.md` §4–9). No model has been trained, and none should be trained on 100 synthetic retailers. ML is proposed future work (`E_ai_ml_strategy.md`), with these rules as the baseline it must beat.
 * **The model decides wording and tool order; code decides facts.** Prices, stock, quantities, totals, eligibility and confirmation all come from deterministic code. The model cannot change them.
-* **Real providers are unverified.** The Anthropic and Sarvam adapters have never sent a request. Every demo, test and figure in this repository uses the scripted providers. The transcript is the scripted line, and the "speech" is a chime.
+* **Real providers are verified on six calls only.** On 2026-12-10 six browser calls ran with real credentials and a real microphone: Saaras transcribed, Claude answered through the tools, Bulbul spoke, and three orders were confirmed (`voice_architecture.md` §9c).
+  * Every demo, test and other figure in this repository uses the scripted providers or local fakes.
+  * In SIMULATED mode the transcript is a scripted line, and the "speech" is a chime.
 * **This is not production telephony.** Voice runs in a browser, one recorded utterance per turn. There is no dialler, no phone network, no streaming speech and no barge-in.
 * **Inventory is a snapshot.** Stock is the workbook's `Distributor_Inventory` sheet, loaded once. Reservations are made against that snapshot; no live distributor stock feed exists.
 * **"Confirmed" is not "acknowledged".** CONFIRMED means the retailer agreed to the read-back and the order was written, stock reserved and an outbox event recorded, all in one transaction. Delivery to a distributor OMS is a separate, later step. The only receiver is a mock OMS, run by `python -m app.services.order_demo` and the tests, never during a console call.
@@ -130,7 +132,7 @@ Any failure rolls back the whole transaction. Races of 2–8 concurrent confirma
   * No real distributor OMS exists.
   * The console never delivers the event. A SIMULATED call runs on a private database copy that is deleted when the call ends, so a delivery button would have nothing to deliver to. The delivery path (outage, retry, lost acknowledgement, deduplication) runs in `python -m app.services.order_demo` and `tests/test_oms_outbox.py`.
 
-### 1.7 What was measured (SIMULATED only; LIVE not measured)
+### 1.7 What was measured (SIMULATED; LIVE on six calls)
 
 | Measure | Value | Source |
 |---|---|---|
@@ -141,11 +143,13 @@ Any failure rolls back the whole transaction. Races of 2–8 concurrent confirma
 | Input characters sent per call | mean 351,440, of which about 258,000 are the system prompt (6,765 characters) and tool definitions (13,667 characters) re-sent with each of the 12.63 requests | same |
 | Characters the agent speaks per call | mean 803, range 209–1,724 | same |
 | Database rows written per call | mean 8.87, range 1–20 (inserts only; updates are not counted) | same |
-| Browser run | 10 demos, 8 voice uploads, 55 playbacks, 0 console errors | `docs/screenshots/e2e_result.json` |
+| Browser run (SIMULATED, 2026-12-09) | 13 demos, 10 voice uploads, 74 playbacks, 0 console errors | `docs/screenshots/e2e_result.json` |
+| LIVE run (real credentials, 2026-12-10) | 6 calls, 35 voice turns, 75 Claude requests, 3 orders confirmed, 0 provider errors | `voice_architecture.md` §9c |
+| LIVE time per voice turn | p50 11.4 s, p95 15.4 s; at p50, speech-to-text 0.47 s, model 4.3 s, text-to-speech 5.4 s | same |
 
 The calls are replayed by `docs/submission/calculations/measure_scripted_calls.py`. They are scripted model responses running through the real orchestrator, tools and engines. That makes the request count, tool count and the characters *sent* real properties of the prototype. A live model may take more or fewer tool rounds, so the counts are a basis for estimates, not a measurement of live use.
 
-LIVE latency, real token counts and transcription accuracy are **unknown** until live runs are made (roadmap stage E1).
+LIVE latency and token use have been observed on six calls only (`voice_architecture.md` §9c). Transcription accuracy, and latency and cost at volume, are **unknown** until a pilot measures them (roadmap stage E1).
 
 ---
 
@@ -321,7 +325,7 @@ attempts per connected call   = 1.39 / 0.973 = 1.4286 = 1 / 0.70
 | Failure | Handling | Status |
 |---|---|---|
 | Unanswered or busy | Retry later within the same calling window, up to the attempt cap, with jitter | PROPOSED |
-| Model timeout, 429 or 5xx | SDK retries (2) and a per-call deadline, then a deterministic fallback text; the call can end politely | BUILT, NOT RUN LIVE |
+| Model timeout, 429 or 5xx | SDK retries (2) and a per-call deadline, then a deterministic fallback text; the call can end politely | TESTED against fakes; not triggered in the live run (every request succeeded at the first attempt) |
 | Speech provider error | Typed error with a text fallback (browser); production would fail over to a second vendor or a callback | Fallback BUILT; failover PROPOSED |
 | OMS outage or lost acknowledgement | Outbox retries up to `max_attempts`; the idempotent receiver prevents duplicates; exhausted events are listed for an operator | TESTED (mock) |
 | Confirmation race or stock change | `STOCK_CHANGED` / `PRICE_CHANGED`, then a fresh read-back; there is never a partial order | TESTED |
@@ -353,17 +357,19 @@ attempts per connected call   = 1.39 / 0.973 = 1.4286 = 1 / 0.70
 | Due-ness, recommendations, cross-sell, SKU / quantity / stock rules | TESTED | `tests/test_replenishment_due.py`, `test_recommendations.py`, `test_cross_sell.py`, `test_sku_resolver.py`, `test_quantity.py`, `test_inventory.py`; `business_logic.md` |
 | Cart, read-back, strict confirmation, atomic reservation, idempotency | TESTED | `tests/test_order_*.py`, `tests/test_agent_confirmation.py`, `tests/test_agent_readback.py` |
 | Outbox → mock OMS with retries and dedup | TESTED (mock only) | `tests/test_oms_outbox.py`; `order_management.md` §9 |
-| Structured order record (outbox payload, SHA-256, delivery state) shown in the console | TESTED (API); browser view not rehearsed | `tests/test_api.py`, `tests/test_oms_outbox.py` |
+| Structured order record (outbox payload, SHA-256, delivery state) shown in the console | TESTED (API and SIMULATED browser run) | `tests/test_api.py`, `tests/test_oms_outbox.py`; `docs/screenshots/16_order_record_json.png` |
 | Agent state machine, 25 tools, guards | TESTED (SIMULATED) | `tests/test_agent_*.py`; `tests/test_api_demos.py` replays all 31 scripted scenarios, including the 19 workbook Call_Scenarios |
 | Do-not-call before any request; DNC cancels callbacks | TESTED | `tests/test_dnc_persistence.py`, `tests/test_callback_scenario.py` |
-| Anthropic provider (live model) | BUILT, NOT RUN LIVE | tested against a fake client only |
-| Sarvam speech-to-text / text-to-speech | BUILT, NOT RUN LIVE | tested against a fake server only |
-| Browser console, turn-based voice | TESTED (SIMULATED; scripted transcription, chime playback) | `docs/screenshots/` |
-| Voice languages | Hindi, English, Hinglish only (scripted) | `voice_architecture.md` §3 |
+| Anthropic provider (live model) | RUN LIVE (6 calls) | 75 requests with real credentials, 2026-12-10 (`voice_architecture.md` §9c); the real `anthropic` SDK over a mock HTTP transport (request shape, credentials, errors): `tests/test_live_voice_path.py`, `tests/test_agent_provider.py` |
+| Sarvam speech-to-text / text-to-speech | RUN LIVE (6 calls) | 35 transcriptions and 41 syntheses with real credentials, 2026-12-10, all HTTP 200; tested against a fake server |
+| LIVE voice path: microphone → STT → agent → TTS → playback | RUN LIVE (6 calls) | six browser calls with a real microphone and three confirmed orders (`voice_architecture.md` §9c); API level with real adapters and SDK against fakes (`tests/test_live_voice_path.py`); one browser run against local fakes (`frontend/scripts/e2e_live_fake.mjs`). No credentials refused with `LLM_NOT_CONFIGURED`; no scripted fallback in LIVE |
+| Browser console, turn-based voice | TESTED (SIMULATED; scripted transcription, chime playback) | `frontend/scripts/e2e.mjs`, all 13 demos, 2026-12-09; `docs/screenshots/` |
+| Configuration | TESTED | `backend/app/settings.py`: every variable validated at startup and listed in `.env.example`; `tests/test_settings.py` |
+| Voice languages | Hindi, English, Hinglish only; Hindi and English also run live | `voice_architecture.md` §3 |
 | Order read-back and confirmation languages | English, Hindi, Hinglish; others refused | `conversation_design.md` §7 |
 | Telephony, dialler, streaming speech | PROPOSED | — |
 | Campaign scheduler, callback scheduling | PROPOSED (recording side built) | AD-02 |
 | PostgreSQL, Redis, event bus, durable sessions | PROPOSED | — |
 | Real distributor OMS | PROPOSED | — |
 | Load at 5 lakh calls a day | PROPOSED, not load-tested | §2.2 is arithmetic only |
-| Machine-learning recommendation, forecasting, bandits, fine-tuning, RAG | NOT BUILT; proposed with entry criteria | `E_ai_ml_strategy.md` |
+| Machine-learning recommendation, forecasting, bandits, fine-tuning, RAG, model-artefact registry | NOT BUILT; proposed with entry criteria. No trained models or weights exist | `E_ai_ml_strategy.md` |
